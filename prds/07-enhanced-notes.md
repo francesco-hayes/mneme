@@ -1,6 +1,6 @@
 # PRD 07: Enhanced notes
 
-Covers the scope doc's gap "Enhanced notes (local LLM)", its "Enhancement" architecture row and the nice-to-have "Meeting title". This is the v2 feature the note timeline was saved for. Issues: 037–044 (proposed below, not yet written).
+Covers the scope doc's gap "Enhanced notes (local LLM)", its "Enhancement" architecture row and the nice-to-have "Meeting title". This is the v2 feature the note timeline was saved for. Issues: 037–044.
 
 Status: draft, 2026-11-24.
 
@@ -51,27 +51,30 @@ The user picks one source in Settings. All three share the prompt, the long-meet
 ### Bundled engine
 
 - llama.cpp with Metal, loading a GGUF model from a file path. Used by the first two sources.
-- Output streams token by token so the UI can show progress and cancel can stop it within a second.
+- Output streams token by token so the UI can show progress and cancel can stop it within a second. The binding cannot interrupt a decode under way (`llama-cpp-2` issue #1180), so the prompt is fed in batches (about 512 tokens) and cancel is checked between batches and between tokens.
 - Greedy or fixed-seed sampling, so the same inputs give the same notes and tests can rely on it.
 - The model is loaded for an enhancement and freed after it. Unlike Whisper, it is not kept warm: it is several times larger and used once per meeting.
-- **Spike first (issue 037).** whisper-rs and the llama.cpp bindings each build their own copy of ggml, the maths library under both. Try, in order, and record what worked:
-  1. Both copies side by side in one binary. Simplest, if it links and runs cleanly.
-  2. One shared ggml built for both. Cleanest, but whisper-rs is about ten whisper.cpp versions behind, so it may need updating or forking.
-  3. llama.cpp's server as a bundled sidecar process, talked to over stdin/stdout or a socket bound to localhost only. Always works and keeps an LLM crash out of the app, at the cost of a second binary to sign.
-  Also check how actively the chosen bindings crate (likely `llama-cpp-2`) is maintained, as was done for whisper-rs.
+- **Linking (decided 2026-11-25, issue 037).** whisper-rs and the llama.cpp bindings each build their own copy of ggml, the maths library under both, at very different versions (0.9.5 and 0.26.0). The engine runs in process, with both copies kept apart:
+  - whisper.cpp stays statically linked through `whisper-rs`, as today.
+  - llama.cpp and its ggml are built as dylibs through `llama-cpp-2` (feature `dynamic-link`, default features off, pinned exactly). Each library binds to its own ggml, so the two never mix.
+  - Linking both statically must never happen: the build finishes with only duplicate-symbol warnings, and llama.cpp then aborts on its first graph. A test runs Whisper and the notes model in one process so that change fails a test, not a user's meeting.
+  - The six dylibs (about 16 MB) ship in `Mneme.app/Contents/Frameworks/`, found through an rpath of `@executable_path/../Frameworks`, and are signed and notarized with the app.
+  - `llama-cpp-sys-2`'s build script does not handle Cargo 1.100's build folder layout and panics after building the dylibs; it needs a fix or a patch before the crate goes into the workspace.
+  - Two alternatives were set aside. One shared ggml: neither binding supports it, so it would need our own Whisper bindings and would tie llama.cpp upgrades to whisper.cpp's; revisit if whisper-rs is replaced. llama.cpp's server as a sidecar process: the fallback if the in-process engine proves unstable.
+  - `llama-cpp-2` is maintained actively (releases every one to four weeks, more than one maintainer); see issue 037 for the check.
 
 ### Mneme's list
 
-- Three models, one per tier. Sizes are 4-bit files; memory is for a one-hour meeting with Whisper's warm model on top:
+- **This version ships one model, from the small tier** (decided 2026-11-25). The standard and large tiers come in a later feature; until then, a larger model can still be used through Model file or Server. Sizes are 4-bit files; memory is for a one-hour meeting with Whisper's warm model on top:
 
-  | Tier | Parameters | File | Memory | Recommended when the Mac has |
-  | --- | --- | --- | --- | --- |
-  | Small | 3–4B | 2–2.5 GB | 3–4 GB | under 16 GB |
-  | Standard | 7–8B | 4.5–5 GB | 6–7 GB | 16–31 GB |
-  | Large | 12–14B | 8–9 GB | 10–12 GB | 32 GB or more |
+  | Tier | Parameters | File | Memory | Recommended when the Mac has | In this version |
+  | --- | --- | --- | --- | --- | --- |
+  | Small | 3–4B | 2–3 GB (Qwen3.5 4B: 3.03 GB) | 3–4 GB (Qwen3.5 4B: 4.85 GB measured, see below) | under 16 GB | Yes |
+  | Standard | 7–8B | 4.5–5 GB | 6–7 GB | 16–31 GB | Later |
+  | Large | 12–14B | 8–9 GB | 10–12 GB | 32 GB or more | Later |
 
-  These are estimates; the spike replaces them with measured numbers and picks the actual models by running candidates on real meetings from this Mac.
-- Settings reads the Mac's memory (`hw.memsize`) and marks one model Recommended. Any of the three can still be picked; one too large for the Mac shows a warning, not a block.
+  The small-tier model is **Qwen3.5 4B** (`ggml-org/Qwen3.5-4B-GGUF`, `Qwen3.5-4B-Q4_K_M.gguf`, Apache-2.0; decided 2026-11-25 from four real meetings, issue 037). Measured on an M2 Pro with a 24,576-token context, the model read into memory: 4.85 GB peak for the model alone, before Whisper's warm model; 38–61 s for meetings of 18–36 minutes. Run with thinking off. The other rows are still estimates.
+- The catalog keeps each model's tier, so the later tiers are added as catalog entries without changing the contract. Reading the Mac's memory (`hw.memsize`) to mark one Recommended comes with them; with one model it is always the one shown. A model too large for the Mac shows a warning, not a block.
 - Same downloader as Whisper: temp file, progress, SHA-256 check, rename into place, delete, cancel. Checksums and sizes are copied from the source, never guessed.
 - Licenses must allow an open-source app to download them (Apache-2.0 or MIT preferred). Each model's license is in the catalog and shown in Settings.
 - Notes models are optional. First run does not ask for one.
@@ -104,14 +107,14 @@ The user picks one source in Settings. All three share the prompt, the long-meet
 - The prompt gets:
   1. The notes body from `notes.md`, without frontmatter.
   2. The time each note line was first typed, from `notes-timeline.jsonl`. A line's time is the earliest entry whose text equals the final line or is a prefix of it, so a line that grew across autosaves counts from its first draft (as decided 2026-11-12). Lines typed after the meeting have no time and are passed without one.
-  3. The transcript as `[hh:mm:ss] Me|Them: text` lines, with gap markers kept so the model knows audio is missing.
+  3. The transcript as `[hh:mm:ss] Me|Them: text` lines, with gap markers kept so the model knows audio is missing. A line that repeats the other speaker's line within a few seconds (speaker bleed when there are no headphones) is dropped, keeping the first.
   4. The meeting title and date.
 - Prompt building is plain Rust in its own crate (`mneme-enhance`), with no model in the loop, so it is fully unit tested.
 - The prompt text lives in one file in the repo with a version number. The version is recorded in each output.
 
 ### Long meetings
 
-- A one-hour meeting is roughly 12,000 transcript tokens, two hours roughly 25,000.
+- A one-hour meeting is roughly 27,000 transcript tokens, two hours roughly 55,000 (measured in issue 037: a 36-minute meeting was 16,500–16,900 tokens; the timestamp and speaker on every line cost about as much as the words). The first estimate here, 12,000 and 25,000, was too low.
 - If a meeting fits in the source's context size with room for the output, it is one pass.
 - If not, the transcript is split into time sections at pauses, each section is enhanced with the notes typed during it, and a final pass merges the sections and writes decisions and action items. The split is unit tested without a model.
 - For the bundled engine the context size is a parameter set from the spike, never the model's maximum by default (memory grows with it). For a server it is the size the user entered.
@@ -126,6 +129,7 @@ The user picks one source in Settings. All three share the prompt, the long-meet
 - The model may only use facts from the notes and transcript. When the transcript is unclear it says so instead of guessing. Gap markers in the transcript are not filled in.
 - If notes are empty, the outline comes from the transcript alone.
 - A first line `# Title` suggests a title.
+- Output that copies transcript lines instead of writing notes is a failed run with its own error, and is not saved.
 
 ### Storage
 
@@ -165,7 +169,7 @@ The user picks one source in Settings. All three share the prompt, the long-meet
 - While it runs: the text streams into the Enhanced view, with a progress line ("Enhancing… 1:12", the section count when split) and Cancel. My notes stay editable.
 - "Out of date" note beside the Re-enhance button when `source_hash` no longer matches.
 - **Home:** a small mark on meetings that have enhanced notes.
-- **Settings, Notes model section:** the three sources as a choice; under Mneme's list the three tiers with size, license, Recommended mark, download and delete; under Model file the picked path; under Server the fields and Test. The "where notes go" line and the "Enhance notes automatically after each meeting" switch (off by default) sit at the bottom.
+- **Settings, Notes model section:** the three sources as a choice; under Mneme's list the model with its size and license, download and delete (the Recommended mark arrives with the later tiers); under Model file the picked path; under Server the fields and Test. The "where notes go" line and the "Enhance notes automatically after each meeting" switch (off by default) sit at the bottom.
 - Errors use the existing inline error style and name the cause (out of memory, model file missing, server unreachable, cancelled by a new meeting).
 
 ### API contract additions
@@ -211,12 +215,12 @@ PRD 00, the README and `scripts/audit-local-only.sh` say the model downloader is
 
 | Risk | Why it matters | Next step |
 | --- | --- | --- |
-| Two copies of ggml | whisper.cpp and llama.cpp in one binary may not link, or may share state badly | Spike 037 tries three options; the server source works without any of them |
+| Two copies of ggml | Linked statically, the two clash: the build succeeds and llama.cpp crashes | Solved by building llama.cpp as dylibs (037); a one-process test guards it; the server source works without any of it |
 | Memory | Warm Whisper (up to 1.6 GB) + the model + its context can push an 8 GB or 16 GB Mac into swap | Never run during recording; free the model after; recommend by the Mac's memory |
 | Invented facts | Small models fill gaps confidently, and wrong action items are worse than none | Prompt forbids it; manual review of real meetings; keep `notes.md` untouched so nothing is lost |
 | Silent cut-off on servers | A server with a small context drops most of the transcript without an error | Context size is a required field; the split respects it; Settings warns about Ollama's default |
 | Notes sent somewhere unintended | A typo or a pasted URL could send meetings to the wrong host | Ask once per new host, HTTPS off the local network, no redirects to other hosts, where it ran shown on every result |
-| Me/Them labels wrong | Without headphones, Them is labeled Me and lines repeat; the notes will repeat the error | Do the open real-call check in known-gaps.md before judging enhancement quality |
+| Me/Them labels wrong | Without headphones, Them is labeled Me and lines repeat. On a meeting with heavy bleed, Qwen3.5 4B copied the transcript out instead of writing notes (037) | Drop repeated lines before prompting; treat copied output as a failed run; keep recommending headphones |
 | Speed | A slow first pass makes auto-enhance feel broken | Spike measures one and two hours; stream text so progress is visible |
 | Model churn | Better small models appear every few months | Catalog is data; the prompt is not tied to one model family |
 
@@ -224,8 +228,8 @@ PRD 00, the README and `scripts/audit-local-only.sh` say the model downloader is
 
 | Decision | Default in this draft |
 | --- | --- |
-| How the bundled engine is linked | Decided by the spike |
-| Which three models are in the list | Decided by the spike from real meetings |
+| How the bundled engine is linked | Decided 2026-11-25: in process, llama.cpp as dylibs beside the static whisper.cpp; one shared ggml set aside until whisper-rs is replaced |
+| Which models are in the list | Decided 2026-11-25: Qwen3.5 4B, the one small-tier model in this version; the standard and large tiers in a later feature |
 | Plain HTTP to private network addresses | Allowed; HTTPS required everywhere else |
 | Ask once per host, or every time for hosts off the local network | Once per host |
 | Show which lines are mine and which the model added | Not in this version |
@@ -235,12 +239,12 @@ PRD 00, the README and `scripts/audit-local-only.sh` say the model downloader is
 
 | # | Issue | Depends on |
 | --- | --- | --- |
-| 037 | Spike: link llama.cpp beside whisper.cpp (three options), pick the three models, measure speed and memory at one and two hours. Prompt drafting uses LM Studio's server on this Mac so prompt quality is judged apart from the engine | — |
-| 038 | Notes model list and downloads (reusing the Whisper downloader), memory-based recommendation, model file picker | 037 |
+| 037 | Spike: link llama.cpp beside whisper.cpp (three options), pick the small-tier model, measure speed and memory at one and two hours. Prompt drafting uses LM Studio's server on this Mac so prompt quality is judged apart from the engine | — |
+| 038 | Bundled engine (llama.cpp as dylibs, the one-process test, the build script fix), notes model list and downloads (reusing the Whisper downloader), memory-based recommendation, model file check | 037 |
 | 039 | Server client crate: chat API with streaming, Test, Keychain key, HTTPS and redirect rules, host approval; update the local-only rules and audit | — |
 | 040 | `mneme-enhance` crate: timeline matching, prompt building, section split and merge, output checks; engine trait and fake | — |
 | 041 | Storage: `enhanced.md`, source hash, out-of-date check, title from the suggestion | — |
-| 042 | App: run, cancel, one at a time, cancel on New meeting, auto-enhance after Stop, Tauri commands and events | 039–041; 038 for the bundled sources |
+| 042 | App: run, cancel, one at a time, cancel on New meeting, auto-enhance after Stop, Tauri commands and events, the dylibs bundled and signed in the app | 039–041, 043; 038 for the bundled sources |
 | 043 | UI: My notes / Enhanced switch, streaming view, where-it-ran line, Home mark, Settings section, host dialog; mock API first | API contract above |
 | 044 | Prompt tuning on real meetings and a small fixed set of test transcripts in the repo | 042 |
 
