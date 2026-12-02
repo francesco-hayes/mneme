@@ -24,6 +24,7 @@ export {
   InboxIcon,
   MoreIcon,
   PlusIcon,
+  SparkleIcon,
   StackIcon,
   StopIcon,
   TranscriptIcon,

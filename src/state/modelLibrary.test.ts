@@ -63,6 +63,9 @@ describe("loading", () => {
       globalShortcut: null,
       spellcheck: false,
       microphoneId: null,
+      notesSource: null,
+      autoEnhance: false,
+      approvedHosts: [],
     });
   });
 

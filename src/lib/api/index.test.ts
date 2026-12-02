@@ -47,7 +47,7 @@ async function loadTauriApi(): Promise<Api> {
 test("every method of the Tauri implementation calls its backend command", async () => {
   const tauriApi = await loadTauriApi();
   const methods = Object.keys(tauriApi) as (keyof Api)[];
-  expect(methods).toHaveLength(28);
+  expect(methods).toHaveLength(40);
 
   invoke.mockResolvedValue("result");
   const calls: [Promise<unknown>, string, Record<string, unknown>?][] = [
@@ -96,12 +96,24 @@ test("every method of the Tauri implementation calls its backend command", async
       { kind: "systemAudio" },
     ],
   ];
-  // The four subscriptions are the only methods that are not commands.
-  expect(calls).toHaveLength(methods.length - 4);
+  // The four subscriptions are the only methods that are not commands,
+  // besides the twelve enhanced-notes placeholders (tested below).
+  expect(calls).toHaveLength(methods.length - 4 - 12);
   for (const [result, command, args] of calls) {
     await expect(result, command).resolves.toBe("result");
     expect(invoke, command).toHaveBeenCalledWith(command, args);
   }
+});
+
+test("the enhanced-notes methods are placeholders until issue 042", async () => {
+  const tauriApi = await loadTauriApi();
+  await expect(tauriApi.enhanceMeeting("m1")).rejects.toThrow(
+    "not available in this build yet",
+  );
+  await expect(tauriApi.listNotesModels()).resolves.toEqual([]);
+  await expect(tauriApi.getEnhancedNotes("m1")).resolves.toBeNull();
+  expect(invoke).not.toHaveBeenCalled();
+  expect(listen).not.toHaveBeenCalled();
 });
 
 test("a backend refusal reaches the UI as an Error with the backend's sentence", async () => {

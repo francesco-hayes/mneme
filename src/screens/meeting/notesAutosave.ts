@@ -36,6 +36,16 @@ export function onTitleSaved(
 }
 
 /**
+ * Tells the `onTitleSaved` listeners about a title the meeting got some other
+ * way: enhanced notes suggest one for a meeting still on its default title.
+ */
+export function announceTitle(meetingId: string, title: string): void {
+  for (const listener of titleListeners.get(meetingId) ?? []) {
+    listener(title);
+  }
+}
+
+/**
  * The autosave for a meeting's notes. `loadedNotes` is what `api.getMeeting`
  * just returned; it is used unless an earlier autosave for the meeting still
  * holds newer text, in which case that one is returned and `text` on it is

@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Button,
   InlineError,
@@ -12,13 +12,21 @@ import { cx } from "../lib/cx";
 import { errorMessage } from "../lib/errors";
 import { useLoad } from "../lib/useLoad";
 import { useWindowEvent } from "../lib/useWindowEvent";
+import { useEnhance } from "../state/enhance";
+import { useModelLibrary } from "../state/modelLibrary";
 import { useRecording } from "../state/recording";
+import { type EnhanceBlock, EnhanceButton } from "./meeting/EnhanceButton";
+import { EnhancedNotesView } from "./meeting/EnhancedNotes";
+import { EnhanceQuestions } from "./meeting/EnhanceQuestions";
 import { MeetingNotes } from "./meeting/MeetingNotes";
+import { announceTitle } from "./meeting/notesAutosave";
+import { type NotesSide, NotesSwitch } from "./meeting/NotesSwitch";
 import notices from "./meeting/notices.module.css";
 import { TitleField } from "./meeting/TitleField";
 import { TranscriptButton } from "./meeting/TranscriptButton";
 import { TranscriptPane } from "./meeting/TranscriptPane";
 import { isTranscriptShortcut } from "./meeting/transcriptShortcut";
+import { useEnhanceAction } from "./meeting/useEnhanceAction";
 import { useMeetingPhase } from "./meeting/useMeetingPhase";
 import { useTranscript } from "./meeting/useTranscript";
 import styles from "./MeetingScreen.module.css";
@@ -36,6 +44,10 @@ import styles from "./MeetingScreen.module.css";
  * says how many lines there are and opens the transcript in a pane beside the
  * notes. The pane is closed every time a meeting is opened, and stays closed
  * when a recording stops.
+ *
+ * Enhance notes sits beside the Transcript button. Once a meeting has
+ * enhanced notes, or they are being written, a switch above the editor goes
+ * between My notes and Enhanced; Enhanced is the side that opens.
  */
 export function MeetingScreen({ meetingId }: { meetingId: string }) {
   const load = useCallback(() => api.getMeeting(meetingId), [meetingId]);
@@ -69,7 +81,10 @@ function MeetingView({ opened }: { opened: Meeting }) {
   const meetingId = opened.id;
   const { phase, isLive, meeting, lineCount } = useMeetingPhase(opened);
   const transcript = useTranscript(meetingId);
-  const { state: recording } = useRecording();
+  const { state: recording, isActive: anyRecording } = useRecording();
+  const enhanceState = useEnhance();
+  const enhanceAction = useEnhanceAction(meetingId);
+  const spellcheck = useModelLibrary().settings?.spellcheck ?? false;
   // A channel that is not being recorded (system audio refused, say): said
   // for as long as this meeting records.
   const channelWarning =
@@ -89,6 +104,56 @@ function MeetingView({ opened }: { opened: Meeting }) {
   // Once the lines are here, their number is the one that counts.
   const knownLineCount =
     transcriptLoad.status === "ready" ? transcriptLoad.lines.length : lineCount;
+
+  // Enhanced notes: what the meeting said when it opened, then what the
+  // runs since have said.
+  const known = enhanceState.forMeeting(meetingId);
+  const runningHere =
+    enhanceState.running?.meetingId === meetingId ? enhanceState.running : null;
+  const enhanced = known.status ?? openedEnhanceStatus(opened);
+  const hasEnhanced = enhanced !== "none";
+  const enhanceBlock: EnhanceBlock =
+    anyRecording || recording.starting
+      ? "recording"
+      : runningHere !== null
+        ? "running"
+        : enhanceState.running !== null
+          ? "elsewhere"
+          : null;
+  const showSwitch = isAfter && (hasEnhanced || runningHere !== null);
+  const [side, setSide] = useState<NotesSide>(
+    hasEnhanced ? "enhanced" : "mine",
+  );
+  // A run that starts here is shown as it is written.
+  const [sawRun, setSawRun] = useState(runningHere !== null);
+  if ((runningHere !== null) !== sawRun) {
+    setSawRun(runningHere !== null);
+    if (runningHere !== null) setSide("enhanced");
+  }
+  const shownSide: NotesSide = showSwitch ? side : "mine";
+  const minePanelId = useId();
+  const enhancedPanelId = useId();
+  const mineTabId = useId();
+  const enhancedTabId = useId();
+
+  // A meeting still on its default title takes the one the enhanced notes
+  // suggest: show it once a run has finished.
+  const finished = known.finished;
+  useEffect(() => {
+    if (finished === 0) return;
+    let current = true;
+    api.getMeeting(meetingId).then(
+      (fresh) => {
+        if (current) announceTitle(meetingId, fresh.title);
+      },
+      () => {
+        // The title field keeps what it shows.
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [finished, meetingId]);
 
   /** Only reachable after the meeting: from the button, and from the shortcut below. */
   function togglePane() {
@@ -150,6 +215,13 @@ function MeetingView({ opened }: { opened: Meeting }) {
               <Button variant="plain" onClick={() => void showInFinder()}>
                 Show in Finder
               </Button>
+              <EnhanceButton
+                hasEnhanced={hasEnhanced}
+                outOfDate={enhanced === "outOfDate"}
+                block={enhanceBlock}
+                busy={enhanceAction.busy}
+                onClick={() => void enhanceAction.enhance()}
+              />
               <TranscriptButton
                 ref={transcriptButton}
                 lineCount={knownLineCount}
@@ -188,12 +260,65 @@ function MeetingView({ opened }: { opened: Meeting }) {
               incomplete.
             </p>
           )}
-          <MeetingNotes
-            meeting={opened}
-            // A meeting that is being recorded is one to write in.
-            autoFocus={opened.status === "recording"}
-            editorRef={editor}
-          />
+          {isAfter && enhanceAction.error !== null && (
+            <InlineError
+              className={notices.notice}
+              message={`Could not enhance the notes: ${enhanceAction.error}`}
+            />
+          )}
+          {isAfter && runningHere === null && known.error !== null && (
+            <InlineError
+              className={notices.notice}
+              message={`Enhancing stopped: ${known.error}`}
+              onRetry={
+                enhanceBlock === null
+                  ? () => void enhanceAction.enhance()
+                  : undefined
+              }
+            />
+          )}
+          {showSwitch && (
+            <NotesSwitch
+              value={shownSide}
+              onChange={setSide}
+              panelIds={{ mine: minePanelId, enhanced: enhancedPanelId }}
+              tabIds={{ mine: mineTabId, enhanced: enhancedTabId }}
+            />
+          )}
+          <div
+            className={styles.side}
+            hidden={shownSide !== "mine"}
+            {...(showSwitch && {
+              id: minePanelId,
+              role: "tabpanel",
+              "aria-labelledby": mineTabId,
+            })}
+          >
+            <MeetingNotes
+              meeting={opened}
+              // A meeting that is being recorded is one to write in.
+              autoFocus={opened.status === "recording"}
+              editorRef={editor}
+            />
+          </div>
+          {showSwitch && (
+            <div
+              className={styles.side}
+              hidden={shownSide !== "enhanced"}
+              id={enhancedPanelId}
+              role="tabpanel"
+              aria-labelledby={enhancedTabId}
+            >
+              <EnhancedNotesView
+                meetingId={meetingId}
+                running={runningHere}
+                streamedText={known.text}
+                version={known.finished}
+                spellcheck={spellcheck}
+              />
+            </div>
+          )}
+          <EnhanceQuestions action={enhanceAction} />
         </section>
         {isAfter && paneOpen && (
           <TranscriptPane
@@ -207,4 +332,14 @@ function MeetingView({ opened }: { opened: Meeting }) {
       </div>
     </Screen>
   );
+}
+
+/** Where a meeting's enhanced notes stood when it was read, leaving runs aside. */
+function openedEnhanceStatus(meeting: Meeting): "none" | "done" | "outOfDate" {
+  // A backend without enhanced notes yet leaves the fields out.
+  const status = meeting.enhanced ?? "none";
+  if (status === "running" || status === "error") {
+    return meeting.hasEnhanced === true ? "done" : "none";
+  }
+  return status;
 }

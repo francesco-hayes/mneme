@@ -10,8 +10,12 @@ import { createContext, useContext } from "react";
 export type Route =
   | { name: "home" }
   | { name: "meeting"; meetingId: string }
-  | { name: "settings" }
+  /** `section` scrolls Settings to one part of it, as Enhance notes does. */
+  | { name: "settings"; section?: SettingsSection }
   | { name: "first-run" };
+
+/** A part of Settings a route can point at. */
+export type SettingsSection = "notes-model";
 
 export interface Navigation {
   /** The screen being shown. */
@@ -51,9 +55,17 @@ export function navigationReducer(
       const existing = stack.findIndex((route) =>
         sameRoute(route, action.route),
       );
-      if (existing === stack.length - 1) return stack;
-      if (existing !== -1) return stack.slice(0, existing + 1);
-      return [...stack, action.route];
+      if (existing === -1) return [...stack, action.route];
+      const current = stack[existing];
+      // The same screen, but maybe pointed at another part of it.
+      const sameSection =
+        current.name !== "settings" ||
+        action.route.name !== "settings" ||
+        current.section === action.route.section;
+      if (existing === stack.length - 1 && sameSection) return stack;
+      const kept = stack.slice(0, existing + 1);
+      kept[existing] = action.route;
+      return kept;
     }
     case "back":
       return stack.length > 1 ? stack.slice(0, -1) : stack;

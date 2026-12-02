@@ -137,7 +137,9 @@ describe("with the mock's timers", () => {
 
       await openMenu();
       expect(queryList("Installed models")).toBeNull();
-      expect(screen.queryByRole("radio")).toBeNull();
+      expect(
+        screen.queryByRole("radio", { name: /for new meetings$/ }),
+      ).toBeNull();
       expect(names(downloadList())).toHaveLength(6);
     });
 
@@ -723,7 +725,9 @@ describe("with the mock's timers", () => {
 
       expect(screen.getByText(/No model is installed/)).toBeVisible();
       expect(picker()).toHaveTextContent("No model installed");
-      expect(screen.queryByRole("radio")).toBeNull();
+      expect(
+        screen.queryByRole("radio", { name: /for new meetings$/ }),
+      ).toBeNull();
       expect(names(downloadList())).toHaveLength(6);
       expect((await savedSettings()).defaultModelId).toBeNull();
     });

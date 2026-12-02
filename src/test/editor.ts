@@ -9,28 +9,36 @@
 import { EditorView } from "@codemirror/view";
 import { act, fireEvent } from "@testing-library/react";
 
-/** The notes editor on screen, or null when there is none. */
-export function queryNotesEditor(): EditorView | null {
-  const host = document.querySelector("[data-notes-editor]");
+/**
+ * The notes editor on screen, or null when there is none. With `label`, the
+ * editor of that name ("Enhanced notes"); without, the first one, which is
+ * the meeting's own notes.
+ */
+export function queryNotesEditor(label?: string): EditorView | null {
+  const host = document.querySelector(
+    label === undefined
+      ? "[data-notes-editor]"
+      : `[data-notes-editor="${label}"]`,
+  );
   const dom = host?.shadowRoot?.querySelector<HTMLElement>(".cm-editor");
   return dom ? EditorView.findFromDOM(dom) : null;
 }
 
-/** The notes editor on screen. Throws when there is none. */
-export function notesEditor(): EditorView {
-  const view = queryNotesEditor();
+/** The notes editor on screen (see `queryNotesEditor`). Throws when there is none. */
+export function notesEditor(label?: string): EditorView {
+  const view = queryNotesEditor(label);
   if (view === null) throw new Error("There is no notes editor on screen.");
   return view;
 }
 
 /** The editor's whole text, as it would be saved. */
-export function notesText(): string {
-  return notesEditor().state.sliceDoc();
+export function notesText(label?: string): string {
+  return notesEditor(label).state.sliceDoc();
 }
 
 /** Types `text` at the cursor (replacing the selection), as the keyboard would. */
-export function typeInNotes(text: string): void {
-  const view = notesEditor();
+export function typeInNotes(text: string, label?: string): void {
+  const view = notesEditor(label);
   act(() => {
     view.dispatch({
       ...view.state.replaceSelection(text),

@@ -1,0 +1,31 @@
+.bar {
+  padding-top: var(--space-3);
+  padding-bottom: 0;
+}
+
+/* A Mac segmented control: two buttons in one pressed-in track, the chosen
+   one raised. */
+.segments {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-hover);
+}
+
+.segment {
+  height: calc(var(--control-height-small) - 2px);
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  cursor: default;
+}
+
+.segment[aria-selected="true"] {
+  background: var(--color-control);
+  box-shadow: var(--shadow-control);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}

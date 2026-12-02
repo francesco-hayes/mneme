@@ -117,6 +117,7 @@ describe("the list", () => {
         durationSecs,
         status,
         collection: null,
+        hasEnhanced: false,
       }),
     );
     // The mock sorts; hand the screen an unsorted list directly.
