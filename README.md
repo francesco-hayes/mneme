@@ -23,7 +23,7 @@
 
 Mneme listens to a meeting, transcribes it live with a [Whisper](https://github.com/openai/whisper) model running on your Mac, and keeps your notes and the transcript side by side as Markdown files in a folder you own.
 
-There are no accounts, no telemetry and no cloud. The only network request Mneme ever makes is to download the transcription model you choose. After that it works with Wi-Fi off.
+There are no accounts, no telemetry and no cloud. Nothing leaves your Mac unless you point Mneme at a server: the only network requests are downloading the transcription model you choose and, only if you set one up, the notes server you name. Without one it works with Wi-Fi off.
 
 ![Mneme showing a meeting's Markdown notes beside its transcript, with folders of meetings in the sidebar](docs/screenshot.png)
 
@@ -88,7 +88,7 @@ Everything is plain text. Deleting a meeting moves its folder to the Trash.
 Local-only is a hard rule of the project, not a setting:
 
 - No analytics, crash reporting, update checks or auto-updater.
-- The only code allowed to open a network connection is the model downloader.
+- Nothing leaves the machine unless you point Mneme at a server. Only two parts may open a network connection: the model downloader, and the notes server client, which connects only to a server you saved in Settings.
 - The app's content security policy allows no remote sources, and a test fails if one is added.
 
 [`scripts/audit-local-only.sh`](scripts/audit-local-only.sh) checks these rules against the dependency tree and the app configuration. [docs/release.md](docs/release.md#local-only-audit) explains what it covers and what it can't see.

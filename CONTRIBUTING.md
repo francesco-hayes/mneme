@@ -15,7 +15,7 @@ Planning lives in the repository: [prds/](prds/README.md) holds the requirements
 Every change must keep these. They are what Mneme is.
 
 - No analytics, crash reporting, update checks or updater plugin.
-- The only code allowed to open a network connection is the model downloader in `mneme-transcribe`.
+- Nothing leaves the machine unless you point Mneme at a server. Exactly two crates may open a network connection, each only through `ureq`: the model downloader in `mneme-transcribe`, and the notes server client in `mneme-chat-client`, which connects only to a server you saved in Settings. With no server saved, the app works with Wi-Fi off.
 - The webview's content security policy allows the app's own files and its channel to the Rust side, and nothing remote. A test in `src-tauri` fails if a remote source is added.
 
 `scripts/audit-local-only.sh` checks all three against the dependency tree and the Tauri configuration; [docs/release.md](docs/release.md#local-only-audit) says what it covers and what it cannot see.
@@ -64,7 +64,7 @@ pnpm format         # apply Prettier
 cargo test --workspace
 cargo test -p mneme-core    # one crate; the app crate is `mneme`
 
-scripts/audit-local-only.sh # fails if network code appears outside the model downloader
+scripts/audit-local-only.sh # fails if network code appears outside the downloader and the notes server client
 ```
 
 ## Project layout
