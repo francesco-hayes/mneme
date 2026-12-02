@@ -102,4 +102,25 @@ export const tauriApi: Api = {
   listMicrophones: () => call<Microphone[]>("list_microphones"),
   getPermissions: () => call<Permissions>("get_permissions"),
   requestPermission: (kind) => call<Permission>("request_permission", { kind }),
+  // Enhanced notes (PRD 07): placeholders until issue 042 adds the commands
+  // and events. Calls reject and subscriptions never fire.
+  enhanceMeeting: () => notYet(),
+  approveHost: () => notYet(),
+  cancelEnhance: () => notYet(),
+  getEnhancedNotes: () => Promise.resolve(null),
+  saveEnhancedNotes: () => notYet(),
+  onEnhanceState: () => () => {},
+  onEnhanceText: () => () => {},
+  listNotesModels: () => Promise.resolve([]),
+  chooseModelFile: () => notYet(),
+  getModelFile: () => notYet(),
+  testNotesServer: () => notYet(),
+  setNotesServerKey: () => notYet(),
 };
+
+/** Issue 042 replaces every use of it. */
+function notYet(): Promise<never> {
+  return Promise.reject(
+    new Error("Enhanced notes are not available in this build yet."),
+  );
+}

@@ -48,7 +48,7 @@ Statuses: `todo`, `in progress`, `done`, `blocked`, `paused` (stopped part-way o
 | [040](040-enhance-crate.md) | `mneme-enhance`: timeline matching, prompt building, long meetings | 07 | enhance | — | done | — |
 | [041](041-enhanced-storage.md) | Storage for enhanced notes, out-of-date check, title from the suggestion | 07, 04 | store | — | done | open |
 | [042](042-enhance-in-app.md) | Enhance in the app: run, cancel, run rules, commands and events | 07, 06 | app | 039, 040, 041, 043; 038 for bundled sources | todo | open |
-| [043](043-enhance-ui.md) | Enhanced notes in the UI, against the mock first | 07, 05 | ui | — | todo | — |
+| [043](043-enhance-ui.md) | Enhanced notes in the UI, against the mock first | 07, 05 | ui | — | done | — |
 | [044](044-prompt-tuning.md) | Prompt tuning on real meetings and fixed test transcripts | 07 | enhance | 042 | todo | open |
 
 ## Lanes

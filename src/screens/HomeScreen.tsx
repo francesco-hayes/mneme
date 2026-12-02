@@ -20,6 +20,7 @@ import {
   MenuButton,
   MoreIcon,
   Screen,
+  SparkleIcon,
 } from "../components";
 import { api, type MeetingSummary } from "../lib/api";
 import { errorMessage } from "../lib/errors";
@@ -490,8 +491,8 @@ function MeetingRow({
 }
 
 /**
- * The second line of a row: when it started, whether it was cut short, and
- * (in All) its folder.
+ * The second line of a row: when it started, whether it was cut short,
+ * whether it has enhanced notes, and (in All) its folder.
  */
 function MeetingDetail({
   meeting,
@@ -523,6 +524,18 @@ function MeetingDetail({
         title="The recording ended without being stopped. The notes and the transcript up to that point were kept."
       >
         Interrupted
+      </span>,
+    );
+  }
+  if (meeting.hasEnhanced === true) {
+    parts.push(
+      <span
+        key="enhanced"
+        className={styles.enhanced}
+        title="This meeting has enhanced notes."
+      >
+        <SparkleIcon />
+        Enhanced
       </span>,
     );
   }

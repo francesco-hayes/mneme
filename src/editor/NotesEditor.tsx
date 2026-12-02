@@ -26,6 +26,16 @@ export interface NotesEditorProps {
   placeholder?: string;
   /** Marks misspelled words. Can change while the editor is open. Default off. */
   spellcheck?: boolean;
+  /**
+   * Shows text that cannot be edited, such as enhanced notes being written.
+   * Read once, when the editor mounts.
+   */
+  readOnly?: boolean;
+  /**
+   * For a read-only editor: the text to show, which replaces the document
+   * whenever it changes (enhanced notes as they stream in).
+   */
+  text?: string;
   className?: string;
   /** Gives the parent a way to put the cursor in the editor. */
   ref?: Ref<NotesEditorHandle>;
@@ -61,6 +71,8 @@ export function NotesEditor({
   label,
   placeholder,
   spellcheck = false,
+  readOnly = false,
+  text,
   className,
   ref,
 }: NotesEditorProps) {
@@ -84,6 +96,7 @@ export function NotesEditor({
     label,
     placeholder,
     spellcheck,
+    readOnly,
   });
 
   useEffect(() => {
@@ -103,6 +116,9 @@ export function NotesEditor({
         extensions: [
           notesExtensions({ text: initialText, label, placeholder }),
           spellcheckSlot.current.of(spellcheckAttributes(spellcheckOn)),
+          initial.current.readOnly
+            ? [EditorState.readOnly.of(true), EditorView.editable.of(false)]
+            : [],
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               // `sliceDoc` joins the lines with the document's own line break.
@@ -141,12 +157,21 @@ export function NotesEditor({
     });
   }, [spellcheck]);
 
+  // Text shown from outside: follow it.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view === null || text === undefined) return;
+    const now = view.state.sliceDoc();
+    if (now === text) return;
+    view.dispatch({ changes: { from: 0, to: now.length, insert: text } });
+  }, [text]);
+
   return (
     // The attribute is how tests find the element that holds the shadow root.
     <div
       ref={hostRef}
       className={cx(styles.host, className)}
-      data-notes-editor=""
+      data-notes-editor={label}
     />
   );
 }

@@ -3,6 +3,14 @@
   color: var(--color-text-secondary);
 }
 
+/* Near the smallest window the top bar also holds Enhance notes; the title
+   needs the room more than the count does. */
+@media (max-width: 760px) {
+  .count {
+    display: none;
+  }
+}
+
 /* Held down while the pane is open, like a toolbar toggle. */
 .toggle[aria-expanded="true"] {
   border-color: transparent;

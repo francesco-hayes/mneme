@@ -25,7 +25,7 @@ function CurrentScreen({ route }: { route: Route }) {
         <MeetingScreen key={route.meetingId} meetingId={route.meetingId} />
       );
     case "settings":
-      return <SettingsScreen />;
+      return <SettingsScreen section={route.section} />;
     case "first-run":
       return <FirstRunScreen />;
   }

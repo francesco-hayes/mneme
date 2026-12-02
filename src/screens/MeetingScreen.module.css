@@ -14,6 +14,19 @@
   min-width: 0;
 }
 
+/* My notes or Enhanced: whichever is shown fills the rest of the column. The
+   other stays mounted, hidden, so its editor keeps its text and cursor. */
+.side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.side[hidden] {
+  display: none;
+}
+
 .loadError {
   padding: 0 var(--space-2);
 }

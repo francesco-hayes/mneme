@@ -712,6 +712,9 @@ describe("settings and permissions", () => {
       globalShortcut: null,
       spellcheck: false,
       microphoneId: null,
+      notesSource: null,
+      autoEnhance: false,
+      approvedHosts: [],
     });
   });
 
@@ -727,6 +730,9 @@ describe("settings and permissions", () => {
       globalShortcut: "CommandOrControl+Shift+R",
       spellcheck: false,
       microphoneId: null,
+      notesSource: null,
+      autoEnhance: false,
+      approvedHosts: [],
     });
     expect(await api.getSettings()).toEqual(updated);
 

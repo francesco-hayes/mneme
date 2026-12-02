@@ -14,8 +14,20 @@
 //   recording. A start first sends an idle state with `starting` set, as the
 //   backend does while the model loads; `mock.startFromOutside` keeps it
 //   there for a while.
+// - Enhanced notes (issue 043) follow the reading of PRD 07's contract that
+//   prds/05-ui.md spells out: `enhanceMeeting` resolves once the run has
+//   started, the run streams canned text over a few seconds, and it ends
+//   with `done`, `error`, or (after `cancelEnhance`) the status from before.
 
 import {
+  hostKind,
+  NEEDS_HOST_APPROVAL,
+  NEEDS_REPLACE_CONFIRM,
+  parseServerUrl,
+  serverUrlProblem,
+} from "../notesSource";
+import {
+  cannedEnhancedText,
   collectionName,
   DEFAULT_INSTALLED_MODEL_ID,
   defaultMeetingTitle,
@@ -23,21 +35,29 @@ import {
   meetingFolderName,
   MOCK_MEETINGS_ROOT,
   MOCK_MODEL_CATALOG,
+  MOCK_NOTES_MODEL_CATALOG,
   MOCK_RETIRED_MODEL_IDS,
   type MockMeetingSeed,
   scriptedLine,
   SEED_COLLECTIONS,
   seedMeetings,
+  seedMeetingsEnhanced,
   seedMeetingsInFolders,
   seedMeetingsWithLongTranscript,
 } from "./mockSeed";
 import type {
   Api,
   DownloadProgress,
+  EnhancedNotes,
+  EnhanceState,
+  EnhanceStatus,
   Meeting,
   MeetingSummary,
   Microphone,
+  ModelFileInfo,
   ModelInfo,
+  NotesModelInfo,
+  NotesSource,
   Permission,
   Permissions,
   RecordingError,
@@ -45,6 +65,31 @@ import type {
   Settings,
   TranscriptLine,
 } from "./types";
+
+/** The model file `chooseModelFile` picks unless told otherwise. Made up. */
+export const MOCK_MODEL_FILE: ModelFileInfo = {
+  path: "/Users/you/.lmstudio/models/example/Example-7B-Instruct-Q4_K_M.gguf",
+  name: "Example-7B-Instruct-Q4_K_M",
+  sizeBytes: 4_683_073_504,
+  contextTokens: 32_768,
+  tooLarge: false,
+};
+
+/** What `testNotesServer` lists by default. */
+export const MOCK_SERVER_MODELS = ["qwen3.5-4b", "example-8b-instruct"];
+
+/** Why a run stopped when a meeting started. */
+export const MOCK_CANCELLED_BY_MEETING =
+  "Cancelled because a meeting started. Enhance the notes again when it ends.";
+
+/** The source the `enhanced` scenario has saved: a server on the local network, not approved yet. */
+export const MOCK_LAN_SERVER: Extract<NotesSource, { kind: "server" }> = {
+  kind: "server",
+  baseUrl: "http://studio.local:1234/v1",
+  model: "qwen3.5-4b",
+  contextTokens: 32_768,
+  hasApiKey: false,
+};
 
 export type PermissionKind = keyof Permissions;
 
@@ -105,6 +150,20 @@ export interface MockOptions {
     verifyMs?: number;
     cancelMs?: number;
   };
+  /** Ids of installed notes models. Default: none. */
+  installedNotesModelIds?: string[];
+  /** Marks the notes models as too large for this Mac. Default false. */
+  notesModelTooLarge?: boolean;
+  /** Model files on disk that `getModelFile` finds. `chooseModelFile` adds what it picks. Default: none. */
+  modelFiles?: ModelFileInfo[];
+  /** What `testNotesServer` lists. Default `MOCK_SERVER_MODELS`. */
+  serverModels?: string[];
+  /**
+   * An enhancement writes its text in `steps` parts `stepMs` apart. Default
+   * 20 and 200: four seconds. A meeting with more than 100 transcript lines
+   * is enhanced in three sections.
+   */
+  enhance?: { steps?: number; stepMs?: number };
 }
 
 /** Test and dev controls. None of this exists on the real API. */
@@ -142,6 +201,14 @@ export interface MockControls {
    * and with a recording error. Resolves when the start has settled.
    */
   startFromOutside(loadMs?: number): Promise<void>;
+  /** Makes the next enhancement fail halfway with an `error` state saying `message`. */
+  failNextEnhance(message?: string): void;
+  /** What the next `chooseModelFile` picks; null is the file dialog cancelled. */
+  setNextModelFile(file: ModelFileInfo | null): void;
+  /** Takes a model file off the disk, as moving or deleting it in Finder does. */
+  removeModelFile(path: string): void;
+  /** The API key `setNotesServerKey` stored, or null. */
+  readonly notesServerKey: string | null;
   /** Ids passed to `showInFinder` since the last reset, oldest first. */
   readonly revealedInFinder: readonly string[];
 }
@@ -168,6 +235,14 @@ export const mockScenarios = {
   folders: {
     meetings: (now) => seedMeetingsInFolders(now),
     collections: SEED_COLLECTIONS,
+  },
+  /**
+   * Enhanced notes: the standup enhanced, planning enhanced and out of date,
+   * and a server on the local network as the source, not approved yet.
+   */
+  enhanced: {
+    meetings: (now) => seedMeetingsEnhanced(now),
+    settings: { notesSource: MOCK_LAN_SERVER },
   },
 } satisfies Record<string, MockOptions>;
 
@@ -210,6 +285,34 @@ interface MeetingRecord {
   folderName: string;
   /** The collection (folder of meetings) it is in, or null. */
   collection: string | null;
+  enhanced: EnhancedRecord | null;
+}
+
+/** A meeting's `enhanced.md`, as the mock keeps it. */
+interface EnhancedRecord extends EnhancedNotes {
+  /** What it was made from (`madeFrom`), to tell when it is out of date. */
+  madeFrom: string;
+}
+
+/** The enhancement that is running. */
+interface EnhanceRun {
+  meetingId: string;
+  /** The whole text it will write. */
+  target: string;
+  /** The text written so far. */
+  text: string;
+  step: number;
+  elapsedSecs: number;
+  sections: number;
+  failWith: string | null;
+  source: NotesSource;
+  tickTimer: ReturnType<typeof setInterval>;
+  stepTimer: ReturnType<typeof setTimeout> | null;
+}
+
+/** What enhanced notes are made from: the notes and the transcript. */
+function madeFrom(meeting: { notes: string; transcript: TranscriptLine[] }) {
+  return `${meeting.notes}\u0000${meeting.transcript.length}`;
 }
 
 interface ActiveDownload {
@@ -287,6 +390,10 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
   let downloadVerifyMs: number;
   let downloadCancelMs: number;
   let permissionResponses: Record<PermissionKind, Permission>;
+  let enhanceSteps: number;
+  let enhanceStepMs: number;
+  let notesModelTooLarge: boolean;
+  let serverModels: string[];
 
   // State, replaced by `init`.
   let meetings: Map<string, MeetingRecord>;
@@ -302,6 +409,12 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
   let revealedInFinder: string[];
   let microphones: Microphone[];
   let meetingCounter: number;
+  let notesInstalled: Set<string>;
+  let modelFiles: Map<string, ModelFileInfo>;
+  let nextModelFile: ModelFileInfo | null;
+  let serverKey: string | null;
+  let nextEnhanceFailure: string | null;
+  let run: EnhanceRun | null = null;
   /** Counts resets, so a start still loading knows it was cancelled. */
   let resets = 0;
   let tickTimer: ReturnType<typeof setInterval> | null = null;
@@ -312,10 +425,27 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
   const recordingErrorListeners = new Set<(e: RecordingError) => void>();
   const openMeetingListeners = new Set<(meetingId: string) => void>();
   const downloadListeners = new Set<(p: DownloadProgress) => void>();
+  const enhanceListeners = new Set<(s: EnhanceState) => void>();
+  const enhanceTextListeners = new Set<
+    (e: { meetingId: string; text: string }) => void
+  >();
 
   function toRecord(seed: MockMeetingSeed): MeetingRecord {
     const titleEdited = seed.titleEdited ?? true;
+    const enhanced = seed.enhanced;
     return {
+      enhanced:
+        enhanced === undefined
+          ? null
+          : {
+              text: enhanced.text,
+              source: enhanced.source,
+              model: enhanced.model,
+              ranOn: enhanced.ranOn,
+              generatedAt: enhanced.generatedAt ?? seed.startedAt,
+              edited: enhanced.edited ?? false,
+              madeFrom: enhanced.outOfDate ? "changed since" : madeFrom(seed),
+            },
       id: seed.id,
       title: seed.title,
       titleEdited,
@@ -336,6 +466,11 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     stopTimer = null;
     for (const download of downloads.values()) {
       if (download.timer !== null) clearTimeout(download.timer);
+    }
+    if (run !== null) {
+      clearInterval(run.tickTimer);
+      if (run.stepTimer !== null) clearTimeout(run.stepTimer);
+      run = null;
     }
   }
 
@@ -376,8 +511,26 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
       globalShortcut: null,
       spellcheck: false,
       microphoneId: null,
+      notesSource: null,
+      autoEnhance: false,
+      approvedHosts: [],
       ...options.settings,
     };
+    enhanceSteps = Math.max(1, options.enhance?.steps ?? 20);
+    enhanceStepMs = options.enhance?.stepMs ?? 200;
+    notesModelTooLarge = options.notesModelTooLarge ?? false;
+    serverModels = [...(options.serverModels ?? MOCK_SERVER_MODELS)];
+    notesInstalled = new Set(options.installedNotesModelIds ?? []);
+    modelFiles = new Map(
+      (options.modelFiles ?? []).map((file) => [file.path, { ...file }]),
+    );
+    nextModelFile = MOCK_MODEL_FILE;
+    serverKey = null;
+    nextEnhanceFailure = null;
+    settings.approvedHosts = [...settings.approvedHosts];
+    if (settings.notesSource?.kind === "server") {
+      settings.notesSource = { ...settings.notesSource, hasApiKey: false };
+    }
     microphones = (options.microphones ?? MOCK_MICROPHONES).map((m) => ({
       ...m,
     }));
@@ -429,7 +582,16 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
       durationSecs: meeting.durationSecs,
       status: meeting.status,
       collection: meeting.collection,
+      hasEnhanced: meeting.enhanced !== null,
     };
+  }
+
+  /** Where a meeting's enhanced notes stand, leaving a running enhancement aside. */
+  function storedStatus(meeting: MeetingRecord): EnhanceStatus {
+    if (meeting.enhanced === null) return "none";
+    return meeting.enhanced.madeFrom === madeFrom(meeting)
+      ? "done"
+      : "outOfDate";
   }
 
   /** Throws unless `name` is an existing collection. */
@@ -469,7 +631,248 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
       folderPath: [MOCK_MEETINGS_ROOT, meeting.collection, meeting.folderName]
         .filter((part) => part !== null)
         .join("/"),
+      enhanced:
+        run?.meetingId === meeting.id ? "running" : storedStatus(meeting),
     };
+  }
+
+  function emitEnhance(state: EnhanceState) {
+    for (const listener of [...enhanceListeners]) listener({ ...state });
+  }
+
+  function emitEnhanceText(meetingId: string, text: string) {
+    for (const listener of [...enhanceTextListeners]) {
+      listener({ meetingId, text });
+    }
+  }
+
+  function runningState(current: EnhanceRun): EnhanceState {
+    const state: EnhanceState = {
+      meetingId: current.meetingId,
+      status: "running",
+      elapsedSecs: current.elapsedSecs,
+    };
+    if (current.sections > 1) {
+      state.section = {
+        index: Math.min(
+          current.sections,
+          1 + Math.floor((current.step / enhanceSteps) * current.sections),
+        ),
+        count: current.sections,
+      };
+    }
+    return state;
+  }
+
+  /** Stops the running enhancement's timers and forgets it. Returns it. */
+  function endRun(): EnhanceRun | null {
+    const ended = run;
+    if (ended === null) return null;
+    clearInterval(ended.tickTimer);
+    if (ended.stepTimer !== null) clearTimeout(ended.stepTimer);
+    run = null;
+    return ended;
+  }
+
+  /** Ends the running enhancement without a result, saying why. */
+  function failRun(message: string) {
+    const ended = endRun();
+    if (ended === null) return;
+    emitEnhance({
+      meetingId: ended.meetingId,
+      status: "error",
+      elapsedSecs: ended.elapsedSecs,
+      error: message,
+    });
+  }
+
+  /** The name a notes source's model is shown with, and where it runs. */
+  function sourceModel(source: NotesSource): { model: string; ranOn: string } {
+    switch (source.kind) {
+      case "list":
+        return {
+          model:
+            MOCK_NOTES_MODEL_CATALOG.find((m) => m.id === source.modelId)
+              ?.name ?? source.modelId,
+          ranOn: "this-mac",
+        };
+      case "file":
+        return {
+          model: modelFiles.get(source.path)?.name ?? source.path,
+          ranOn: "this-mac",
+        };
+      case "server":
+        return {
+          model: source.model,
+          ranOn: parseServerUrl(source.baseUrl)?.host ?? source.baseUrl,
+        };
+    }
+  }
+
+  function stepRun() {
+    const current = run;
+    if (current === null) return;
+    current.stepTimer = null;
+    current.step += 1;
+    const { target } = current;
+    current.text = target.slice(
+      0,
+      Math.ceil((target.length * current.step) / enhanceSteps),
+    );
+    emitEnhanceText(current.meetingId, current.text);
+
+    if (current.failWith !== null && current.step * 2 >= enhanceSteps) {
+      failRun(current.failWith);
+      return;
+    }
+    if (current.step < enhanceSteps) {
+      current.stepTimer = setTimeout(stepRun, enhanceStepMs);
+      return;
+    }
+
+    // Written once at the end, as the backend's safe write does.
+    endRun();
+    const meeting = meetings.get(current.meetingId);
+    if (meeting === undefined) return;
+    meeting.enhanced = {
+      text: target,
+      source: current.source.kind,
+      ...sourceModel(current.source),
+      generatedAt: now().toISOString(),
+      edited: false,
+      madeFrom: madeFrom(meeting),
+    };
+    // A meeting still on its default title takes the suggested one.
+    const suggested = headingTitle(target);
+    if (
+      !meeting.titleEdited &&
+      headingTitle(meeting.notes) === null &&
+      suggested !== null
+    ) {
+      meeting.title = suggested;
+      meeting.titleEdited = true;
+      meeting.folderName = meetingFolderName(
+        meeting.startedAt,
+        suggested,
+        true,
+      );
+    }
+    emitEnhance({
+      meetingId: meeting.id,
+      status: "done",
+      elapsedSecs: current.elapsedSecs,
+    });
+  }
+
+  /** Why `meeting` cannot be enhanced now, or null when it can. Codes are thrown as they are. */
+  function enhanceRefusal(
+    meeting: MeetingRecord,
+    replaceEdited: boolean,
+  ): string | null {
+    if (
+      meeting.status === "recording" ||
+      recording.status !== "idle" ||
+      recording.starting
+    ) {
+      return "Mneme does not enhance notes while a meeting is being recorded.";
+    }
+    if (run !== null) {
+      return run.meetingId === meeting.id
+        ? "This meeting's notes are already being enhanced."
+        : "Another meeting's notes are being enhanced. Wait for them to finish, or cancel them.";
+    }
+    const source = settings.notesSource;
+    if (source === null) {
+      return "No notes model is set up. Choose one in Settings, under Notes model.";
+    }
+    switch (source.kind) {
+      case "list": {
+        const model = MOCK_NOTES_MODEL_CATALOG.find(
+          (m) => m.id === source.modelId,
+        );
+        if (model === undefined) {
+          return `Unknown notes model: ${source.modelId}`;
+        }
+        if (!notesInstalled.has(model.id)) {
+          return `${model.name} is not downloaded. Download it in Settings, under Notes model.`;
+        }
+        break;
+      }
+      case "file":
+        if (!modelFiles.has(source.path)) {
+          return `Model file not found: ${source.path}`;
+        }
+        break;
+      case "server": {
+        const parsed = parseServerUrl(source.baseUrl);
+        if (parsed === null) {
+          return `The server address cannot be read: ${source.baseUrl}`;
+        }
+        if (
+          hostKind(parsed.hostname) !== "loopback" &&
+          !settings.approvedHosts.includes(parsed.host)
+        ) {
+          return NEEDS_HOST_APPROVAL;
+        }
+        break;
+      }
+    }
+    if (meeting.notes.trim() === "" && meeting.transcript.length === 0) {
+      return "This meeting has no notes and no transcript to enhance.";
+    }
+    if (meeting.enhanced?.edited === true && !replaceEdited) {
+      return NEEDS_REPLACE_CONFIRM;
+    }
+    return null;
+  }
+
+  /** Checks a notes source before it is saved, and fills in what the backend owns. */
+  function checkNotesSource(source: NotesSource): NotesSource {
+    switch (source.kind) {
+      case "list":
+        if (!MOCK_NOTES_MODEL_CATALOG.some((m) => m.id === source.modelId)) {
+          throw new Error(`Unknown notes model: ${source.modelId}`);
+        }
+        return { kind: "list", modelId: source.modelId };
+      case "file":
+        if (source.path.trim() === "") {
+          throw new Error("Choose a model file.");
+        }
+        return { kind: "file", path: source.path };
+      case "server": {
+        const problem = serverUrlProblem(source.baseUrl);
+        if (problem !== null) throw new Error(problem);
+        if (source.model.trim() === "") {
+          throw new Error("Enter the name of the model on the server.");
+        }
+        if (
+          !Number.isInteger(source.contextTokens) ||
+          source.contextTokens <= 0
+        ) {
+          throw new Error(
+            "The context size must be a whole number of tokens above zero.",
+          );
+        }
+        return {
+          kind: "server",
+          baseUrl: source.baseUrl.trim(),
+          model: source.model.trim(),
+          contextTokens: source.contextTokens,
+          hasApiKey: serverKey !== null,
+        };
+      }
+    }
+  }
+
+  /** Any model, Whisper or notes, by id. */
+  function findModel(
+    id: string,
+  ): { name: string; sizeBytes: number; installed: Set<string> } | null {
+    const whisper = MOCK_MODEL_CATALOG.find((m) => m.id === id);
+    if (whisper !== undefined) return { ...whisper, installed };
+    const notes = MOCK_NOTES_MODEL_CATALOG.find((m) => m.id === id);
+    if (notes !== undefined) return { ...notes, installed: notesInstalled };
+    return null;
   }
 
   function emitRecording() {
@@ -520,6 +923,8 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     }
     recording = { ...IDLE, modelId, starting: true };
     recordingModelId = modelId;
+    // Never while recording: a start stops an enhancement in progress.
+    failRun(MOCK_CANCELLED_BY_MEETING);
     return modelId;
   }
 
@@ -610,7 +1015,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
 
     download.timer = setTimeout(() => {
       downloads.delete(modelId);
-      installed.add(modelId);
+      findModel(modelId)?.installed.add(modelId);
       emitDownload({ modelId, receivedBytes, totalBytes, state: "done" });
     }, downloadVerifyMs);
     emitDownload({ modelId, receivedBytes, totalBytes, state: "verifying" });
@@ -666,7 +1071,15 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
         const follows =
           !meeting.titleEdited || headingTitle(meeting.notes) === meeting.title;
         const heading = headingTitle(notes);
+        const enhancedBefore = storedStatus(meeting);
         meeting.notes = notes;
+        if (
+          enhancedBefore === "done" &&
+          storedStatus(meeting) === "outOfDate"
+        ) {
+          // Said at once, so an open meeting can show "Out of date".
+          emitEnhance({ meetingId: id, status: "outOfDate", elapsedSecs: 0 });
+        }
         if (follows && heading !== null && heading !== meeting.title) {
           meeting.title = heading;
           meeting.titleEdited = true;
@@ -835,9 +1248,9 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
 
     downloadModel: (id) =>
       call("downloadModel", () => {
-        const model = MOCK_MODEL_CATALOG.find((m) => m.id === id);
+        const model = findModel(id);
         if (!model) throw new Error(`Unknown model: ${id}`);
-        if (installed.has(id)) {
+        if (model.installed.has(id)) {
           throw new Error(`${model.name} is already installed.`);
         }
         if (downloads.has(id)) {
@@ -887,9 +1300,9 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
 
     deleteModel: (id) =>
       call("deleteModel", () => {
-        const model = MOCK_MODEL_CATALOG.find((m) => m.id === id);
+        const model = findModel(id);
         if (!model) throw new Error(`Unknown model: ${id}`);
-        if (!installed.has(id)) {
+        if (!model.installed.has(id)) {
           throw new Error(`${model.name} is not installed.`);
         }
         if (recordingModelId === id) {
@@ -897,7 +1310,16 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
             `${model.name} is in use by the current recording and cannot be deleted.`,
           );
         }
-        installed.delete(id);
+        if (
+          run !== null &&
+          run.source.kind === "list" &&
+          run.source.modelId === id
+        ) {
+          throw new Error(
+            `${model.name} is enhancing notes right now and cannot be deleted.`,
+          );
+        }
+        model.installed.delete(id);
         if (settings.defaultModelId === id) {
           settings = { ...settings, defaultModelId: null };
         }
@@ -915,6 +1337,12 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     updateSettings: (patch) =>
       call("updateSettings", () => {
         const next = { ...settings, ...patch };
+        if (patch.notesSource !== undefined && patch.notesSource !== null) {
+          next.notesSource = checkNotesSource(patch.notesSource);
+        }
+        if (patch.approvedHosts !== undefined) {
+          next.approvedHosts = [...patch.approvedHosts];
+        }
         if (
           next.defaultModelId !== null &&
           !installed.has(next.defaultModelId)
@@ -936,6 +1364,150 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     // one stays denied: the real app can only send the user to System Settings.
     requestPermission: (kind) =>
       call("requestPermission", () => resolvePermission(kind)),
+
+    enhanceMeeting: (id, replaceEdited = false) =>
+      call("enhanceMeeting", () => {
+        const meeting = record(id);
+        const refusal = enhanceRefusal(meeting, replaceEdited);
+        if (refusal !== null) throw new Error(refusal);
+        const source = settings.notesSource;
+        if (source === null) return;
+
+        // A meeting still on its default title gets a suggested one.
+        const title =
+          meeting.titleEdited || headingTitle(meeting.notes) !== null
+            ? meeting.title
+            : "Check-in";
+        run = {
+          meetingId: id,
+          target: cannedEnhancedText(title, meeting.notes),
+          text: "",
+          step: 0,
+          elapsedSecs: 0,
+          sections: meeting.transcript.length > 100 ? 3 : 1,
+          failWith: nextEnhanceFailure,
+          source: { ...source },
+          tickTimer: setInterval(() => {
+            if (run === null) return;
+            run.elapsedSecs += 1;
+            emitEnhance(runningState(run));
+          }, tickMs),
+          stepTimer: setTimeout(stepRun, enhanceStepMs),
+        };
+        nextEnhanceFailure = null;
+        emitEnhance(runningState(run));
+      }),
+
+    approveHost: (host) =>
+      call("approveHost", () => {
+        if (!settings.approvedHosts.includes(host)) {
+          settings = {
+            ...settings,
+            approvedHosts: [...settings.approvedHosts, host],
+          };
+        }
+      }),
+
+    cancelEnhance: () =>
+      call("cancelEnhance", () => {
+        const ended = endRun();
+        if (ended === null) return;
+        const meeting = meetings.get(ended.meetingId);
+        // Any earlier enhanced notes are kept as they were.
+        emitEnhance({
+          meetingId: ended.meetingId,
+          status: meeting === undefined ? "none" : storedStatus(meeting),
+          elapsedSecs: ended.elapsedSecs,
+        });
+      }),
+
+    getEnhancedNotes: (id) =>
+      call("getEnhancedNotes", () => {
+        const enhanced = record(id).enhanced;
+        if (enhanced === null) return null;
+        const notes: EnhancedNotes = {
+          text: enhanced.text,
+          source: enhanced.source,
+          model: enhanced.model,
+          ranOn: enhanced.ranOn,
+          generatedAt: enhanced.generatedAt,
+          edited: enhanced.edited,
+        };
+        return notes;
+      }),
+
+    saveEnhancedNotes: (id, text) =>
+      call("saveEnhancedNotes", () => {
+        const meeting = record(id);
+        if (meeting.enhanced === null) {
+          throw new Error("This meeting has no enhanced notes yet.");
+        }
+        if (run?.meetingId === id) {
+          throw new Error(
+            "This meeting's notes are being enhanced again. Wait for that to finish.",
+          );
+        }
+        if (text === meeting.enhanced.text) return;
+        meeting.enhanced = { ...meeting.enhanced, text, edited: true };
+      }),
+
+    onEnhanceState: (cb) => {
+      enhanceListeners.add(cb);
+      return () => {
+        enhanceListeners.delete(cb);
+      };
+    },
+
+    onEnhanceText: (cb) => {
+      enhanceTextListeners.add(cb);
+      return () => {
+        enhanceTextListeners.delete(cb);
+      };
+    },
+
+    listNotesModels: () =>
+      call("listNotesModels", () =>
+        MOCK_NOTES_MODEL_CATALOG.map((model): NotesModelInfo => ({
+          ...model,
+          installed: notesInstalled.has(model.id),
+          tooLarge: notesModelTooLarge,
+        })),
+      ),
+
+    chooseModelFile: () =>
+      call("chooseModelFile", () => {
+        if (nextModelFile === null) return null;
+        const file = { ...nextModelFile };
+        modelFiles.set(file.path, file);
+        return { ...file };
+      }),
+
+    getModelFile: (path) =>
+      call("getModelFile", () => {
+        const file = modelFiles.get(path);
+        return file === undefined ? null : { ...file };
+      }),
+
+    testNotesServer: (baseUrl) =>
+      call("testNotesServer", () => {
+        const problem = serverUrlProblem(baseUrl);
+        if (problem !== null) throw new Error(problem);
+        return { models: [...serverModels] };
+      }),
+
+    setNotesServerKey: (apiKey) =>
+      call("setNotesServerKey", () => {
+        serverKey = apiKey === null || apiKey === "" ? null : apiKey;
+        if (settings.notesSource?.kind === "server") {
+          settings = {
+            ...settings,
+            notesSource: {
+              ...settings.notesSource,
+              hasApiKey: serverKey !== null,
+            },
+          };
+        }
+      }),
   };
 
   const mock: MockControls = {
@@ -1011,6 +1583,18 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
         return;
       }
       finishStart(modelId);
+    },
+    failNextEnhance(message = "The notes model ran out of memory.") {
+      nextEnhanceFailure = message;
+    },
+    setNextModelFile(file) {
+      nextModelFile = file === null ? null : { ...file };
+    },
+    removeModelFile(path) {
+      modelFiles.delete(path);
+    },
+    get notesServerKey() {
+      return serverKey;
     },
     get revealedInFinder() {
       return [...revealedInFinder];
