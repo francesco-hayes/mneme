@@ -46,7 +46,7 @@ Statuses: `todo`, `in progress`, `done`, `blocked`, `paused` (stopped part-way o
 | [038](038-bundled-notes-engine.md) | Bundled notes engine (llama.cpp as dylibs), Mneme's list and the model file check | 07 | llm | 037 | todo | open |
 | [039](039-notes-server-client.md) | Notes server client and the new local-only rules | 07, 00 | chat | — | todo | open |
 | [040](040-enhance-crate.md) | `mneme-enhance`: timeline matching, prompt building, long meetings | 07 | enhance | — | todo | — |
-| [041](041-enhanced-storage.md) | Storage for enhanced notes, out-of-date check, title from the suggestion | 07, 04 | store | — | todo | open |
+| [041](041-enhanced-storage.md) | Storage for enhanced notes, out-of-date check, title from the suggestion | 07, 04 | store | — | done | open |
 | [042](042-enhance-in-app.md) | Enhance in the app: run, cancel, run rules, commands and events | 07, 06 | app | 039, 040, 041, 043; 038 for bundled sources | todo | open |
 | [043](043-enhance-ui.md) | Enhanced notes in the UI, against the mock first | 07, 05 | ui | — | todo | — |
 | [044](044-prompt-tuning.md) | Prompt tuning on real meetings and fixed test transcripts | 07 | enhance | 042 | todo | open |
