@@ -58,6 +58,10 @@ pub(super) struct NotesFake {
     opened: Mutex<Vec<(String, Option<String>)>>,
     /// Each model list asked for (Test in Settings).
     listed: Mutex<Vec<String>>,
+    /// The context size each bundled model was loaded with.
+    contexts: Mutex<Vec<u32>>,
+    /// What the file picker returns.
+    pub(super) picked: Mutex<Option<PathBuf>>,
     /// While closed, a model waits before it writes, until it is opened or
     /// the run is cancelled.
     gate: Arc<(Mutex<bool>, Condvar)>,
@@ -71,29 +75,52 @@ impl NotesFake {
         Self {
             opened: Mutex::default(),
             listed: Mutex::default(),
+            contexts: Mutex::default(),
+            picked: Mutex::default(),
             gate: Arc::new((Mutex::new(true), Condvar::new())),
             events: Arc::default(),
         }
     }
 
+    /// A server plan gets an interrupt, as the server adapter has; a bundled
+    /// plan none, as the engine only checks the cancel flag.
     pub(super) fn open(&self, plan: ModelPlan) -> Result<OpenedModel> {
-        let ModelPlan::Server(plan) = plan;
-        self.opened.lock().unwrap().push((
-            plan.base_url.clone(),
-            plan.key.as_ref().map(|key| key.host().to_owned()),
-        ));
-        let events = Arc::clone(&self.events);
-        let gate = Arc::clone(&self.gate);
+        let (context_tokens, interrupt) = match plan {
+            ModelPlan::Server(plan) => {
+                self.opened.lock().unwrap().push((
+                    plan.base_url.clone(),
+                    plan.key.as_ref().map(|key| key.host().to_owned()),
+                ));
+                let events = Arc::clone(&self.events);
+                let gate = Arc::clone(&self.gate);
+                let interrupt: Box<dyn Fn() + Send + Sync> = Box::new(move || {
+                    events.lock().unwrap().push("interrupted");
+                    gate.1.notify_all();
+                });
+                (plan.context_tokens, Some(interrupt))
+            }
+            ModelPlan::Bundled {
+                path,
+                context_tokens,
+            } => {
+                if !path.is_file() {
+                    return Err(format!("Model file not found: {}", path.display()));
+                }
+                self.opened
+                    .lock()
+                    .unwrap()
+                    .push((path.display().to_string(), None));
+                self.contexts.lock().unwrap().push(context_tokens);
+                (context_tokens as usize, None)
+            }
+        };
         Ok(OpenedModel {
             model: Box::new(GatedModel {
-                inner: FakeModel::new(plan.context_tokens).reply(REPLY),
+                inner: FakeModel::new(context_tokens).reply(REPLY),
                 gate: Arc::clone(&self.gate),
                 events: Arc::clone(&self.events),
             }),
-            interrupt: Some(Box::new(move || {
-                events.lock().unwrap().push("interrupted");
-                gate.1.notify_all();
-            })),
+            interrupt,
         })
     }
 
@@ -274,17 +301,21 @@ fn refusals_say_why() {
     let error = f.core.enhance_meeting(&id, false).unwrap_err();
     assert!(error.starts_with("No notes model is set up"), "{error}");
 
-    // The bundled engine is issue 038's.
-    f.core
-        .update_settings(&SettingsPatch {
-            notes_source: Patch::Set(NotesSource::List {
-                model_id: "qwen3.5-4b".to_owned(),
-            }),
-            ..SettingsPatch::default()
-        })
-        .unwrap();
+    // Mneme's list, before the model is downloaded.
+    set_list_source(&f);
     let error = f.core.enhance_meeting(&id, false).unwrap_err();
-    assert_eq!(error, crate::app::enhance::BUNDLED_NOT_YET);
+    assert_eq!(
+        error,
+        format!(
+            "{} is not downloaded. Download it in Settings, under Notes model.",
+            list_spec().name
+        )
+    );
+    // A model file that is gone.
+    let gone = f.dir.path().join("moved.gguf");
+    set_file_source(&f, &gone);
+    let error = f.core.enhance_meeting(&id, false).unwrap_err();
+    assert_eq!(error, format!("Model file not found: {}", gone.display()));
 
     set_source(&f, LOCAL);
     let error = f.core.enhance_meeting(&empty, false).unwrap_err();
@@ -529,4 +560,194 @@ fn server_key_and_test_button() {
             .is_err()
     );
     assert_eq!(f.host.notes.listed.lock().unwrap().len(), 1);
+}
+
+// ---- The bundled engine: Mneme's list and a model file ----
+
+fn list_spec() -> &'static mneme_transcribe::NotesModelSpec {
+    &mneme_transcribe::notes_catalog()[0]
+}
+
+fn set_list_source(f: &Fixture) {
+    f.core
+        .update_settings(&SettingsPatch {
+            notes_source: Patch::Set(NotesSource::List {
+                model_id: list_spec().id.clone(),
+            }),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+}
+
+fn set_file_source(f: &Fixture, path: &Path) {
+    f.core
+        .update_settings(&SettingsPatch {
+            notes_source: Patch::Set(NotesSource::File {
+                path: path.to_path_buf(),
+            }),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+}
+
+/// "Downloads" the list model: a sparse file of the catalog's size, which is
+/// what the store counts as installed. Nothing is written to disk but the
+/// file's length.
+fn install_list_model(f: &Fixture) -> PathBuf {
+    let path = Fixture::data_dir(&f.dir)
+        .join(NOTES_MODELS_DIR)
+        .join(&list_spec().file_name);
+    let file = fs::File::create(&path).unwrap();
+    file.set_len(list_spec().size_bytes).unwrap();
+    path
+}
+
+/// A tiny GGUF file with only the metadata `inspect_gguf` reads.
+fn write_gguf(path: &Path, context: u32, chat_template: bool) {
+    fn string(out: &mut Vec<u8>, text: &str) {
+        out.extend_from_slice(&(text.len() as u64).to_le_bytes());
+        out.extend_from_slice(text.as_bytes());
+    }
+    let mut out = b"GGUF".to_vec();
+    out.extend_from_slice(&3_u32.to_le_bytes());
+    out.extend_from_slice(&0_u64.to_le_bytes());
+    let pairs = if chat_template { 4_u64 } else { 3 };
+    out.extend_from_slice(&pairs.to_le_bytes());
+    string(&mut out, "general.name");
+    out.extend_from_slice(&8_u32.to_le_bytes());
+    string(&mut out, "Test Model");
+    string(&mut out, "general.architecture");
+    out.extend_from_slice(&8_u32.to_le_bytes());
+    string(&mut out, "llama");
+    string(&mut out, "llama.context_length");
+    out.extend_from_slice(&4_u32.to_le_bytes());
+    out.extend_from_slice(&context.to_le_bytes());
+    if chat_template {
+        string(&mut out, "tokenizer.chat_template");
+        out.extend_from_slice(&8_u32.to_le_bytes());
+        string(&mut out, "{{ messages }}");
+    }
+    fs::write(path, out).unwrap();
+}
+
+#[test]
+fn a_list_model_runs_on_this_mac_and_cannot_be_deleted_meanwhile() {
+    let f = Fixture::new(&[], NEVER, |_| {});
+    set_list_source(&f);
+    let id = seed(&f, NOTES, TRANSCRIPT);
+    let models = f.core.list_notes_models();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].model.id, list_spec().id);
+    assert!(!models[0].model.installed);
+    assert_eq!(models[0].tier, "small");
+    assert!(models[0].recommended);
+
+    let path = install_list_model(&f);
+    assert!(f.core.list_notes_models()[0].model.installed);
+    f.host.notes.set_gate(false);
+    f.core.enhance_meeting(&id, false).unwrap();
+    f.wait_for("the model", || f.host.notes.opened() == 1);
+    let error = f.core.delete_model(&list_spec().id).unwrap_err();
+    assert!(error.contains("enhancing a meeting"), "{error}");
+    f.host.notes.set_gate(true);
+    assert_eq!(wait_for_end(&f, &id), "done");
+
+    assert_eq!(
+        f.host.notes.opened.lock().unwrap()[0],
+        (path.display().to_string(), None)
+    );
+    assert_eq!(
+        *f.host.notes.contexts.lock().unwrap(),
+        [list_spec().context_tokens]
+    );
+    let notes = f.core.get_enhanced_notes(&id).unwrap().unwrap();
+    assert_eq!(notes.source, "list");
+    assert_eq!(notes.model, list_spec().name);
+    assert_eq!(notes.ran_on, "this-mac");
+    // No key is read and no host is asked about for this Mac.
+    assert!(f.host.keys.reads.lock().unwrap().is_empty());
+
+    f.core.delete_model(&list_spec().id).unwrap();
+    assert!(!path.exists());
+    assert!(!f.core.list_notes_models()[0].model.installed);
+}
+
+#[test]
+fn a_model_file_is_picked_checked_and_run() {
+    let f = Fixture::new(&[], NEVER, |_| {});
+    let file = f.dir.path().join("my-model.gguf");
+    write_gguf(&file, 262_144, true);
+
+    // Cancelled picker.
+    assert_eq!(f.core.choose_model_file().unwrap(), None);
+    *f.host.notes.picked.lock().unwrap() = Some(file.clone());
+    let info = f.core.choose_model_file().unwrap().unwrap();
+    assert_eq!(info.path, file.display().to_string());
+    assert_eq!(info.name, "Test Model");
+    assert_eq!(info.context_tokens, 262_144);
+    assert!(!info.too_large);
+    assert_eq!(f.core.get_model_file(&info.path).unwrap(), Some(info));
+    let gone = f.dir.path().join("gone.gguf");
+    assert_eq!(
+        f.core.get_model_file(&gone.display().to_string()).unwrap(),
+        None
+    );
+
+    // A file with no chat template could never take a prompt.
+    let bare = f.dir.path().join("bare.gguf");
+    write_gguf(&bare, 4_096, false);
+    *f.host.notes.picked.lock().unwrap() = Some(bare);
+    assert!(
+        f.core
+            .choose_model_file()
+            .unwrap_err()
+            .contains("chat template")
+    );
+
+    set_file_source(&f, &file);
+    let id = seed(&f, NOTES, TRANSCRIPT);
+    f.core.enhance_meeting(&id, false).unwrap();
+    assert_eq!(wait_for_end(&f, &id), "done");
+    // Loaded at the list's context size, not the file's maximum.
+    assert_eq!(*f.host.notes.contexts.lock().unwrap(), [24_576]);
+    let notes = f.core.get_enhanced_notes(&id).unwrap().unwrap();
+    assert_eq!(notes.source, "file");
+    assert_eq!(notes.model, "my-model.gguf");
+    assert_eq!(notes.ran_on, "this-mac");
+}
+
+/// The bundled engine has no interrupt: the cancel flag alone stops it, and
+/// the start waits for its model to be freed before recording.
+#[test]
+fn starting_a_meeting_cancels_a_bundled_run_and_frees_its_model_first() {
+    let f = Fixture::new(&["small"], NEVER, |_| {});
+    set_list_source(&f);
+    install_list_model(&f);
+    let id = seed(&f, NOTES, TRANSCRIPT);
+    let before = seed(&f, NOTES, TRANSCRIPT);
+    f.core.enhance_meeting(&before, false).unwrap();
+    assert_eq!(wait_for_end(&f, &before), "done");
+    let earlier = fs::read(enhanced_file(&f, &before)).unwrap();
+
+    f.host.notes.set_gate(false);
+    f.core.enhance_meeting(&id, false).unwrap();
+    f.wait_for("the model", || f.host.notes.opened() == 2);
+    let started = f.core.start_meeting().unwrap();
+    assert_eq!(
+        states(&f, &id).last().unwrap(),
+        &format!("error: {CANCELLED_BY_MEETING}")
+    );
+    assert_eq!(
+        f.host.notes.events(),
+        ["model freed", "model freed", "recording"]
+    );
+    assert!(!enhanced_file(&f, &id).exists());
+    // While recording, the bundled source is refused like any other.
+    assert_eq!(
+        f.core.enhance_meeting(&before, false).unwrap_err(),
+        crate::app::enhance::NOT_WHILE_RECORDING
+    );
+    f.wait_for_lines(&started.summary.id, 1);
+    assert_eq!(f.core.stop_meeting().unwrap().summary.status, "complete");
+    assert_eq!(fs::read(enhanced_file(&f, &before)).unwrap(), earlier);
 }

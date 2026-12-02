@@ -22,10 +22,11 @@
 //!
 //! The saved source is resolved to a [`ModelPlan`], and [`Host::open_notes_model`]
 //! turns that into a model. That is the one seam both engines share: the
-//! server adapter ([`ServerModel`]) is here, the bundled engine (issue 038)
-//! plugs in as a second kind of plan.
+//! server adapter ([`ServerModel`]) and the bundled engine's adapter
+//! ([`BundledModel`], issue 038) are both here.
 
-use std::path::Path;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::thread;
@@ -55,9 +56,6 @@ const ALREADY_ENHANCING_OTHER: &str =
     "Another meeting's notes are being enhanced. Wait for them to finish, or cancel them.";
 const NO_SOURCE: &str = "No notes model is set up. Choose one in Settings, under Notes model.";
 const NOTHING_TO_ENHANCE: &str = "This meeting has no notes and no transcript to enhance.";
-/// Phase A of issue 042: the bundled engine (issue 038) is not in the app yet.
-pub(super) const BUNDLED_NOT_YET: &str = "Mneme's own notes engine is not in this build yet. \
-     Use a notes server for now, in Settings under Notes model.";
 /// The error a run ends with when a new meeting cancelled it. The same
 /// sentence as the mock's.
 pub const CANCELLED_BY_MEETING: &str =
@@ -80,9 +78,24 @@ pub enum ModelPlan {
     /// A server the user named. Its host is this Mac or was approved before
     /// the plan was made.
     Server(ServerPlan),
-    // Issue 038 adds the bundled engine here: a model file's path (from
-    // Mneme's list or picked by the user) and the context size to load it
-    // with.
+    /// The bundled engine on this Mac: a model file (from Mneme's list or
+    /// picked by the user) and the context size to load it with.
+    Bundled { path: PathBuf, context_tokens: u32 },
+}
+
+impl ModelPlan {
+    fn duplicate(&self) -> ModelPlan {
+        match self {
+            ModelPlan::Server(plan) => ModelPlan::Server(plan.clone()),
+            ModelPlan::Bundled {
+                path,
+                context_tokens,
+            } => ModelPlan::Bundled {
+                path: path.clone(),
+                context_tokens: *context_tokens,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -175,6 +188,92 @@ impl NotesModel for ServerModel {
     }
 }
 
+/// The bundled engine's adapter: a [`NotesModel`] over
+/// [`mneme_llm::NotesEngine`]. It needs no interrupt: the engine checks the
+/// cancel flag before each prompt batch and each token. Dropping it frees
+/// the model.
+pub struct BundledModel {
+    engine: mneme_llm::NotesEngine,
+}
+
+impl BundledModel {
+    /// Loads the model file: slow (seconds), and the model's memory is held
+    /// until the result is dropped. A missing file is "Model file not
+    /// found" with its path.
+    pub fn open(path: &Path, context_tokens: u32) -> Result<OpenedModel> {
+        let engine = mneme_llm::NotesEngine::load(path, &mneme_llm::LoadOptions { context_tokens })
+            .map_err(|e| e.to_string())?;
+        Ok(OpenedModel {
+            model: Box::new(BundledModel { engine }),
+            interrupt: None,
+        })
+    }
+}
+
+impl NotesModel for BundledModel {
+    fn context_tokens(&self) -> usize {
+        self.engine.context_tokens() as usize
+    }
+
+    fn generate(
+        &mut self,
+        messages: &[ChatMessage],
+        max_tokens: usize,
+        on_text: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> std::result::Result<String, ModelError> {
+        let messages: Vec<mneme_llm::ChatMessage> = messages
+            .iter()
+            .map(|m| mneme_llm::ChatMessage::new(llm_role(m.role), m.content.clone()))
+            .collect();
+        let options = mneme_llm::GenerateOptions {
+            max_new_tokens: max_tokens,
+            ..mneme_llm::GenerateOptions::default()
+        };
+        let result = self.engine.generate(
+            &messages,
+            &options,
+            &mut |piece| {
+                on_text(piece);
+                ControlFlow::Continue(())
+            },
+            cancel,
+        );
+        bundled_outcome(result)
+    }
+}
+
+/// What a finished or failed generation means for the run. Notes cut off by
+/// a limit are a failure, never saved.
+fn bundled_outcome(
+    result: std::result::Result<mneme_llm::Generation, mneme_llm::LlmError>,
+) -> std::result::Result<String, ModelError> {
+    match result {
+        Ok(generation) => match generation.stop {
+            mneme_llm::StopReason::EndOfText => Ok(generation.text),
+            mneme_llm::StopReason::MaxTokens => Err(ModelError::Failed(
+                "the notes model stopped before the notes were finished: it reached the \
+                 length allowed for them"
+                    .to_owned(),
+            )),
+            mneme_llm::StopReason::ContextFull => Err(ModelError::Failed(
+                "the notes model stopped before the notes were finished: its context is full"
+                    .to_owned(),
+            )),
+        },
+        Err(mneme_llm::LlmError::Cancelled) => Err(ModelError::Cancelled),
+        Err(error) => Err(ModelError::Failed(error.to_string())),
+    }
+}
+
+fn llm_role(role: mneme_enhance::Role) -> mneme_llm::Role {
+    match role {
+        mneme_enhance::Role::System => mneme_llm::Role::System,
+        mneme_enhance::Role::User => mneme_llm::Role::User,
+        mneme_enhance::Role::Assistant => mneme_llm::Role::Assistant,
+    }
+}
+
 fn chat_role(role: mneme_enhance::Role) -> chat::Role {
     match role {
         mneme_enhance::Role::System => chat::Role::System,
@@ -216,6 +315,9 @@ pub(super) struct Run {
     interrupt: Option<Arc<dyn Fn() + Send + Sync>>,
     /// The section of a long meeting being written: index (from 1), count.
     section: Option<(usize, usize)>,
+    /// The model of Mneme's list the run uses, which cannot be deleted
+    /// meanwhile.
+    pub(super) notes_model_id: Option<String>,
 }
 
 impl Run {
@@ -302,23 +404,7 @@ impl AppCore {
             return Err(NOT_WHILE_RECORDING.to_owned());
         }
 
-        let (base_url, model, context_tokens) = match source {
-            // Issue 038 resolves these two to a model file and a context
-            // size, and returns `ModelPlan::Bundled`.
-            NotesSource::List { .. } | NotesSource::File { .. } => {
-                return Err(BUNDLED_NOT_YET.to_owned());
-            }
-            NotesSource::Server {
-                base_url,
-                model,
-                context_tokens,
-            } => (base_url, model, context_tokens),
-        };
-        chat::ServerUrl::parse(&base_url).map_err(msg)?;
-        // Before anything is read or sent: an unapproved host gets nothing.
-        if chat::needs_approval(&base_url, &settings.approved_hosts) {
-            return Err(NEEDS_HOST_APPROVAL.to_owned());
-        }
+        let resolved = self.resolve_source(source, &settings.approved_hosts)?;
 
         let sources = store.enhancement_sources(id).map_err(msg)?;
         let has_lines = sources
@@ -339,8 +425,6 @@ impl AppCore {
                 Ok(_) => {}
             }
         }
-        let key = chat::load_key(self.host.notes_keys(), &base_url).map_err(msg)?;
-
         let started_at = meeting.started_at.to_rfc3339();
         let timeline = read_timeline(&meeting.folder);
         let input = MeetingInput {
@@ -361,13 +445,6 @@ impl AppCore {
                 .collect(),
             timeline: mneme_enhance::parse_timeline(&timeline),
         };
-        let ran_on = RanOn::Host(authority(&base_url));
-        let plan = ModelPlan::Server(ServerPlan {
-            base_url,
-            model: model.clone(),
-            context_tokens: usize::try_from(context_tokens).unwrap_or(usize::MAX),
-            key,
-        });
 
         // Registered under the recording lock, so a start either comes
         // before (and this is refused) or after (and cancels it).
@@ -391,6 +468,7 @@ impl AppCore {
             why: None,
             interrupt: None,
             section: None,
+            notes_model_id: resolved.notes_model_id,
         };
         // `running` at once, before the call returns.
         self.host.enhance_state(&run.state());
@@ -402,13 +480,13 @@ impl AppCore {
             serial,
             meeting_id: id.clone(),
             store,
-            plan,
+            plan: resolved.plan,
             input,
             source_hash: sources.source_hash,
             replace_edited,
-            source: NotesSourceKind::Server,
-            model_name: model,
-            ran_on,
+            source: resolved.source,
+            model_name: resolved.model_name,
+            ran_on: resolved.ran_on,
             cancel,
         };
         let Some(core) = self.me.upgrade() else {
@@ -438,6 +516,80 @@ impl AppCore {
             log(format_args!("enhancement state thread: {error}"));
         }
         Ok(())
+    }
+
+    /// The saved source as a plan, and what `enhanced.md` will say about it.
+    /// Refuses a list model that is not downloaded, a model file that is
+    /// gone, and a server whose host needs the user's yes, before anything
+    /// is read or sent.
+    fn resolve_source(&self, source: NotesSource, approved_hosts: &[String]) -> Result<Resolved> {
+        match source {
+            NotesSource::List { model_id } => {
+                let spec = mneme_transcribe::find_notes_model(&model_id)
+                    .ok_or_else(|| format!("Unknown notes model: {model_id}"))?;
+                if !self.notes_models.is_installed(&model_id) {
+                    return Err(format!(
+                        "{} is not downloaded. Download it in Settings, under Notes model.",
+                        spec.name
+                    ));
+                }
+                let path = self.notes_models.installed_path(&model_id).map_err(msg)?;
+                Ok(Resolved {
+                    plan: ModelPlan::Bundled {
+                        path,
+                        context_tokens: spec.context_tokens,
+                    },
+                    source: NotesSourceKind::List,
+                    model_name: model_id.clone(),
+                    ran_on: RanOn::ThisMac,
+                    notes_model_id: Some(model_id),
+                })
+            }
+            NotesSource::File { path } => {
+                let info = match mneme_llm::inspect_gguf(&path) {
+                    Ok(info) => info,
+                    Err(mneme_llm::GgufError::NotFound { path }) => {
+                        return Err(format!("Model file not found: {}", path.display()));
+                    }
+                    Err(error) => return Err(error.to_string()),
+                };
+                Ok(Resolved {
+                    plan: ModelPlan::Bundled {
+                        path: path.clone(),
+                        context_tokens: file_context_tokens(info.context_tokens),
+                    },
+                    source: NotesSourceKind::File,
+                    model_name: file_name(&path),
+                    ran_on: RanOn::ThisMac,
+                    notes_model_id: None,
+                })
+            }
+            NotesSource::Server {
+                base_url,
+                model,
+                context_tokens,
+            } => {
+                chat::ServerUrl::parse(&base_url).map_err(msg)?;
+                // Before anything is read or sent: an unapproved host gets
+                // nothing, not even a look at its key.
+                if chat::needs_approval(&base_url, approved_hosts) {
+                    return Err(NEEDS_HOST_APPROVAL.to_owned());
+                }
+                let key = chat::load_key(self.host.notes_keys(), &base_url).map_err(msg)?;
+                Ok(Resolved {
+                    ran_on: RanOn::Host(authority(&base_url)),
+                    plan: ModelPlan::Server(ServerPlan {
+                        base_url,
+                        model: model.clone(),
+                        context_tokens: usize::try_from(context_tokens).unwrap_or(usize::MAX),
+                        key,
+                    }),
+                    source: NotesSourceKind::Server,
+                    model_name: model,
+                    notes_model_id: None,
+                })
+            }
+        }
     }
 
     /// The run's thread: opens the model, enhances, writes the result.
@@ -508,9 +660,7 @@ impl AppCore {
     /// Opens the model and runs the enhancement. The model is freed before
     /// this returns.
     fn generate(&self, job: &Job) -> std::result::Result<mneme_enhance::Enhanced, Failure> {
-        let plan = match &job.plan {
-            ModelPlan::Server(plan) => ModelPlan::Server(plan.clone()),
-        };
+        let plan = job.plan.duplicate();
         let opened = self.host.open_notes_model(plan).map_err(Failure::Error)?;
         let OpenedModel {
             mut model,
@@ -771,20 +921,66 @@ impl AppCore {
         chat::save_key(self.host.notes_keys(), &base_url, api_key.unwrap_or("")).map_err(msg)
     }
 
-    /// Mneme's list of notes models. Empty until issue 038 adds the bundled
-    /// engine and its catalog.
+    /// Mneme's list of notes models, with what is downloaded. Every model
+    /// is recommended while the list has one per tier; `tooLarge` compares
+    /// its measured memory with this Mac's.
     pub fn list_notes_models(&self) -> Vec<dto::NotesModelInfo> {
-        Vec::new()
+        let installed = self.notes_models.list();
+        mneme_transcribe::notes_catalog()
+            .iter()
+            .map(|spec| dto::NotesModelInfo {
+                model: dto::ModelInfo {
+                    id: spec.id.clone(),
+                    name: spec.name.clone(),
+                    size_bytes: spec.size_bytes,
+                    note: spec.note.clone(),
+                    english_only: false,
+                    installed: installed.iter().any(|m| m.id == spec.id && m.installed),
+                },
+                tier: spec.tier.as_str(),
+                license: spec.license.clone(),
+                recommended: true,
+                too_large: mneme_llm::too_large_for_this_mac(spec.memory_bytes),
+            })
+            .collect()
     }
 
-    /// A `.gguf` file picked by the user. Issue 038.
+    /// Deletes a downloaded model of Mneme's list. Refused while a run uses
+    /// it. Held under the run's lock, so no run of it starts meanwhile.
+    pub(super) fn delete_notes_model(&self, id: &str) -> Result<()> {
+        let enhancing = self.enhancing();
+        if enhancing
+            .run
+            .as_ref()
+            .is_some_and(|run| run.notes_model_id.as_deref() == Some(id))
+        {
+            return Err(
+                "This notes model is enhancing a meeting. Cancel that first, then delete it."
+                    .to_owned(),
+            );
+        }
+        let deleted = self.notes_models.delete(id).map_err(msg);
+        drop(enhancing);
+        deleted
+    }
+
+    /// Shows the native file picker for a `.gguf` file, then checks the file.
+    /// `None` when the user cancels. Only picks: the window saves the source.
     pub fn choose_model_file(&self) -> Result<Option<dto::ModelFileInfo>> {
-        Err(BUNDLED_NOT_YET.to_owned())
+        match self.host.pick_model_file() {
+            Some(path) => model_file_info(&path).map(Some),
+            None => Ok(None),
+        }
     }
 
-    /// A saved model file's details again. Issue 038.
-    pub fn get_model_file(&self, _path: &str) -> Result<Option<dto::ModelFileInfo>> {
-        Err(BUNDLED_NOT_YET.to_owned())
+    /// A saved model file's details again, or `None` when no file is at the
+    /// path ("Model file not found").
+    pub fn get_model_file(&self, path: &str) -> Result<Option<dto::ModelFileInfo>> {
+        match model_file_info(Path::new(path)) {
+            Ok(info) => Ok(Some(info)),
+            Err(_) if !Path::new(path).exists() => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// The settings for the window: the saved ones, with `hasApiKey` on a
@@ -812,6 +1008,56 @@ fn refuse_if_running(enhancing: &Enhancing, id: &MeetingId) -> Result<()> {
         Some(_) => Err(ALREADY_ENHANCING_OTHER.to_owned()),
         None => Ok(()),
     }
+}
+
+/// A saved source, resolved.
+struct Resolved {
+    plan: ModelPlan,
+    source: NotesSourceKind,
+    /// What `enhanced.md`'s `model` says: the catalog id, the file's name or
+    /// the server's model name.
+    model_name: String,
+    ran_on: RanOn,
+    notes_model_id: Option<String>,
+}
+
+/// The context a picked model file is loaded with: the same size as Mneme's
+/// list (issue 037's measured setting), or the file's own trained length
+/// when that is smaller. Never the model's maximum by default: memory grows
+/// with it.
+fn file_context_tokens(trained: Option<u64>) -> u32 {
+    let default = mneme_llm::DEFAULT_CONTEXT_TOKENS;
+    trained
+        .and_then(|t| u32::try_from(t).ok())
+        .filter(|&t| t > 0)
+        .map_or(default, |t| t.min(default))
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
+/// A model file's details for the window, after the GGUF check. A file the
+/// engine could not take a prompt with is refused here, not at the first run.
+fn model_file_info(path: &Path) -> Result<dto::ModelFileInfo> {
+    let info = mneme_llm::inspect_gguf(path).map_err(|e| e.to_string())?;
+    if !info.has_chat_template {
+        return Err(mneme_llm::LlmError::NoChatTemplate.to_string());
+    }
+    Ok(dto::ModelFileInfo {
+        path: info.path.to_string_lossy().into_owned(),
+        name: if info.name.trim().is_empty() {
+            file_name(path)
+        } else {
+            info.name
+        },
+        size_bytes: info.size_bytes,
+        context_tokens: info.context_tokens.unwrap_or(0),
+        too_large: info.too_large,
+    })
 }
 
 /// How a run ended without a result.
@@ -903,6 +1149,38 @@ impl<'a> TextSender<'a> {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+
+    #[test]
+    fn a_bundled_reply_cut_short_is_a_failure() {
+        let generation = |stop| {
+            Ok(mneme_llm::Generation {
+                text: "# Title".to_owned(),
+                prompt_tokens: 10,
+                new_tokens: 2,
+                stop,
+            })
+        };
+        assert_eq!(
+            bundled_outcome(generation(mneme_llm::StopReason::EndOfText)),
+            Ok("# Title".to_owned())
+        );
+        for stop in [
+            mneme_llm::StopReason::MaxTokens,
+            mneme_llm::StopReason::ContextFull,
+        ] {
+            assert!(matches!(
+                bundled_outcome(generation(stop)),
+                Err(ModelError::Failed(_))
+            ));
+        }
+        assert_eq!(
+            bundled_outcome(Err(mneme_llm::LlmError::Cancelled)),
+            Err(ModelError::Cancelled)
+        );
+        assert_eq!(file_context_tokens(Some(262_144)), 24_576);
+        assert_eq!(file_context_tokens(Some(8_192)), 8_192);
+        assert_eq!(file_context_tokens(None), 24_576);
+    }
 
     #[test]
     fn hosts_dates_and_sentences() {

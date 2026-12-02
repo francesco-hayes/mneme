@@ -33,11 +33,24 @@ mneme-enhance = { path = "../crates/mneme-enhance" }
 # The notes server client: the only way this crate reaches the network, and
 # only for a server the user saved (PRD 07; scripts/audit-local-only.sh).
 mneme-chat-client = { path = "../crates/mneme-chat-client" }
+# The bundled notes engine (issue 038): llama.cpp on Metal, as six dylibs
+# the app ships in Contents/Frameworks (see build.rs and tauri.conf.json).
+mneme-llm = { path = "../crates/mneme-llm" }
+# Not called: a direct dependency so build.rs runs after its build script
+# and finds the dylibs it built (`links = "llama"` metadata). The exact
+# version mneme-llm's llama-cpp-2 uses; features unify with its. Patched
+# through the root Cargo.toml's [patch.crates-io].
+llama-cpp-sys-2 = { version = "=0.1.161", default-features = false }
 
 # Move to Trash for a deleted meeting (NSFileManager). Already in the tree
 # through mneme-audio and Tauri; only these three classes are turned on.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
+# The native file picker for a `.gguf` notes model (NSOpenPanel), called from
+# the `choose_model_file` command; no Tauri plugin (decided for issue 042).
+# Pinned exactly. Default features are Linux portals only; on macOS it uses
+# the objc2 crates already in the tree and opens no network connection.
+rfd = { version = "=0.18.0", default-features = false }
 
 [dev-dependencies]
 serde_json = { workspace = true }
