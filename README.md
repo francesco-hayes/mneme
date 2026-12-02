@@ -25,6 +25,8 @@ Mneme listens to a meeting, transcribes it live with a [Whisper](https://github.
 
 There are no accounts, no telemetry and no cloud. The only network request Mneme ever makes is to download the transcription model you choose. After that it works with Wi-Fi off.
 
+![Mneme showing a meeting's Markdown notes beside its transcript, with folders of meetings in the sidebar](docs/screenshot.png)
+
 > [!NOTE]
 > **Mneme is in beta.** It records, transcribes and saves meetings end to end, but it has had little real-world use so far. Releases are not yet signed with an Apple Developer ID or notarized. Open checks and known weak spots are listed in [docs/known-gaps.md](docs/known-gaps.md).
 
