@@ -1,6 +1,6 @@
 # Mneme
 
-Local-only meeting notes for macOS. Mneme listens to a meeting, transcribes it on your Mac with a Whisper model, and keeps your notes and the transcript as plain Markdown files. Nothing leaves the machine: no accounts, no telemetry, and no network use apart from downloading the model you pick.
+Local-only meeting notes for macOS. Mneme listens to a meeting, transcribes it on your Mac with a Whisper model, and keeps your notes and the transcript as plain Markdown files. Nothing leaves the machine unless you point Mneme at a server: no accounts, no telemetry, and no network use apart from downloading the model you pick and, only if you set one up, the notes server you name.
 
 Mneme works end to end: it records a meeting, writes the transcript as it goes, and saves the notes and transcript to the meetings folder. It also has a menu bar icon, a global shortcut, and a first-run flow that asks for permissions. It has had one real use so far, and several checks in the real app are still open. They are listed in [docs/known-gaps.md](docs/known-gaps.md). Releases are not yet signed with an Apple Developer ID or notarized.
 
@@ -63,7 +63,7 @@ pnpm format         # apply Prettier
 cargo test --workspace
 cargo test -p mneme-core    # one crate; the app crate is `mneme`
 
-scripts/audit-local-only.sh # fails if network code appears outside the model downloader
+scripts/audit-local-only.sh # fails if network code appears outside the downloader and the notes server client
 ```
 
 ## Releasing
@@ -144,7 +144,7 @@ For a private instance with its own timing, call `createMockApi(options)`. `Mock
 ## Local-only rules
 
 - No analytics, crash reporting, update checks or updater plugin.
-- The only code allowed to open a network connection is the model downloader in `mneme-transcribe`.
+- Nothing leaves the machine unless you point Mneme at a server. Exactly two crates may open a network connection, each only through `ureq`: the model downloader in `mneme-transcribe`, and the notes server client in `mneme-chat-client`, which connects only to a server you saved in Settings. With no server saved, the app works with Wi-Fi off.
 - The webview's content security policy allows the app's own files and its channel to the Rust side, and nothing remote. A test in `src-tauri` fails if a remote source is added.
 
 `scripts/audit-local-only.sh` checks all three against the dependency tree and the Tauri configuration; [docs/release.md](docs/release.md#local-only-audit) says what it covers and what it cannot see.

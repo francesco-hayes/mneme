@@ -1,0 +1,25 @@
+[package]
+name = "mneme-chat-client"
+description = "Client for a notes server the user names (OpenAI-style chat API), with Mneme's host rules and the API key in the Keychain."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# HTTP client for the notes server. This crate and the model downloader in
+# mneme-transcribe are the only two allowed to open a network connection
+# (PRD 00, local-only rules; scripts/audit-local-only.sh checks it), and
+# `ureq` is the only dependency here that opens sockets. Same version and
+# features as the downloader: blocking, so no async runtime; no gzip; TLS
+# through `rustls` with the `ring` provider and the bundled Mozilla roots.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+# The chat request body, `/v1/models` and the streamed chunks.
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The API key in the macOS Keychain (generic password items). Maintained
+# (3.7.0, February 2026) and already the Keychain binding most Rust crates
+# use. Default features are TLS options (ALPN, session tickets) for its
+# SecureTransport module, which this crate does not use.
+security-framework = { version = "3.7.0", default-features = false }
