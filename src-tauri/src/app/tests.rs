@@ -13,6 +13,9 @@ use tempfile::TempDir;
 
 use super::*;
 
+mod enhance;
+use enhance::{NotesFake, TestKeys};
+
 const WAIT: Duration = Duration::from_secs(20);
 /// A tick no test reaches: the watcher then only ends with the recording.
 const NEVER: Duration = Duration::from_secs(3600);
@@ -90,6 +93,13 @@ struct TestHost {
     settings_opened: Mutex<Vec<PermissionKind>>,
     /// The microphone each meeting's sources were made for.
     microphones_asked: Mutex<Vec<MicChoice>>,
+    /// Enhancement states and texts sent to the window.
+    enhance_states: Mutex<Vec<dto::EnhanceState>>,
+    enhance_texts: Mutex<Vec<dto::EnhanceText>>,
+    /// The notes server's keys, in place of the Keychain.
+    keys: TestKeys,
+    /// The notes models opened, in place of a server.
+    notes: NotesFake,
 }
 
 impl TestHost {
@@ -116,6 +126,10 @@ impl TestHost {
             trashed: Mutex::default(),
             settings_opened: Mutex::default(),
             microphones_asked: Mutex::default(),
+            enhance_states: Mutex::default(),
+            enhance_texts: Mutex::default(),
+            keys: TestKeys::default(),
+            notes: NotesFake::new(),
         }
     }
 
@@ -218,6 +232,7 @@ impl Host for TestHost {
             .lock()
             .unwrap()
             .push(microphone.clone());
+        self.notes.events.lock().unwrap().push("recording");
         let source = |speaker, burst_at_ms| {
             let samples = tape(burst_at_ms, self.tape_ms);
             Box::new(FakeSource::from_samples(speaker, samples).with_pacing(self.pacing))
@@ -283,6 +298,26 @@ impl Host for TestHost {
     fn open_privacy_settings(&self, kind: PermissionKind) -> Result<()> {
         self.settings_opened.lock().unwrap().push(kind);
         Ok(())
+    }
+
+    fn enhance_state(&self, state: &dto::EnhanceState) {
+        self.enhance_states.lock().unwrap().push(state.clone());
+    }
+
+    fn enhance_text(&self, text: &dto::EnhanceText) {
+        self.enhance_texts.lock().unwrap().push(text.clone());
+    }
+
+    fn notes_keys(&self) -> &dyn KeyStore {
+        &self.keys
+    }
+
+    fn open_notes_model(&self, plan: ModelPlan) -> Result<OpenedModel> {
+        self.notes.open(plan)
+    }
+
+    fn list_server_models(&self, base_url: &str, key: Option<&ApiKey>) -> Result<Vec<String>> {
+        self.notes.list(base_url, key)
     }
 }
 
