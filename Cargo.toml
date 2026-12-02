@@ -6,6 +6,7 @@ members = [
     "crates/mneme-transcribe",
     "crates/mneme-store",
     "crates/mneme-pipeline",
+    "crates/mneme-enhance",
     "src-tauri",
 ]
 

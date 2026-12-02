@@ -1,0 +1,14 @@
+[package]
+name = "mneme-enhance"
+description = "Enhanced notes for Mneme: note times, speaker bleed, prompts, long meetings and output checks, with no model in the loop."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# No model, no network and no disk here: the caller reads the meeting's files
+# and passes in a `NotesModel` (issue 040). Keep it that way.
+[dependencies]
+mneme-core = { workspace = true }
+# `notes-timeline.jsonl` is one JSON object per line.
+serde = { workspace = true }
+serde_json = { workspace = true }
