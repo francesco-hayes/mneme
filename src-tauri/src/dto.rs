@@ -12,6 +12,13 @@ use serde::Serialize;
 pub const STATUS_RECORDING: &str = "recording";
 pub const STATUS_INTERRUPTED: &str = "interrupted";
 
+/// `EnhanceStatus` values.
+pub const ENHANCE_NONE: &str = "none";
+pub const ENHANCE_RUNNING: &str = "running";
+pub const ENHANCE_DONE: &str = "done";
+pub const ENHANCE_OUT_OF_DATE: &str = "outOfDate";
+pub const ENHANCE_ERROR: &str = "error";
+
 pub const GRANTED: &str = "granted";
 pub const DENIED: &str = "denied";
 pub const UNDETERMINED: &str = "undetermined";
@@ -28,6 +35,8 @@ pub struct MeetingSummary {
     /// The collection (shown as a folder) the meeting is in; `None` in the
     /// root.
     pub collection: Option<String>,
+    /// The meeting folder has an `enhanced.md`.
+    pub has_enhanced: bool,
 }
 
 impl MeetingSummary {
@@ -48,6 +57,7 @@ impl MeetingSummary {
             duration_secs: summary.duration_secs,
             status,
             collection: summary.collection(root).map(str::to_owned),
+            has_enhanced: summary.has_enhanced,
         }
     }
 }
@@ -60,15 +70,23 @@ pub struct Meeting {
     pub notes: String,
     pub transcript_line_count: usize,
     pub folder_path: String,
+    /// An `EnhanceStatus`: `none`, `running`, `done` or `outOfDate`.
+    pub enhanced: &'static str,
 }
 
 impl Meeting {
-    pub fn from_store(meeting: &store::Meeting, root: &Path, live: bool) -> Self {
+    pub fn from_store(
+        meeting: &store::Meeting,
+        root: &Path,
+        live: bool,
+        enhanced: &'static str,
+    ) -> Self {
         Self {
             summary: MeetingSummary::from_store(&meeting.summary, root, live),
             notes: meeting.notes.clone(),
             transcript_line_count: meeting.transcript_line_count,
             folder_path: meeting.summary.folder.to_string_lossy().into_owned(),
+            enhanced,
         }
     }
 }
@@ -195,6 +213,189 @@ pub struct Permissions {
     pub system_audio: &'static str,
 }
 
+/// The settings as the window sees them: the saved ones, with `hasApiKey`
+/// on a server source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub default_model_id: Option<String>,
+    pub language: String,
+    pub global_shortcut: Option<String>,
+    /// Not in the contract; sent as before.
+    pub meetings_root: String,
+    pub spellcheck: bool,
+    pub microphone_id: Option<String>,
+    pub notes_source: Option<NotesSource>,
+    pub auto_enhance: bool,
+    pub approved_hosts: Vec<String>,
+}
+
+impl Settings {
+    /// `has_api_key`: a key is saved for the server source's host.
+    pub fn new(settings: store::Settings, has_api_key: bool) -> Self {
+        Self {
+            default_model_id: settings.default_model_id,
+            language: settings.language,
+            global_shortcut: settings.global_shortcut,
+            meetings_root: settings.meetings_root.to_string_lossy().into_owned(),
+            spellcheck: settings.spellcheck,
+            microphone_id: settings.microphone_id,
+            notes_source: settings.notes_source.map(|source| match source {
+                store::NotesSource::List { model_id } => NotesSource::List { model_id },
+                store::NotesSource::File { path } => NotesSource::File {
+                    path: path.to_string_lossy().into_owned(),
+                },
+                store::NotesSource::Server {
+                    base_url,
+                    model,
+                    context_tokens,
+                } => NotesSource::Server {
+                    base_url,
+                    model,
+                    context_tokens,
+                    has_api_key,
+                },
+            }),
+            auto_enhance: settings.auto_enhance,
+            approved_hosts: settings.approved_hosts,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum NotesSource {
+    List {
+        model_id: String,
+    },
+    File {
+        path: String,
+    },
+    Server {
+        base_url: String,
+        model: String,
+        context_tokens: u32,
+        has_api_key: bool,
+    },
+}
+
+/// A section of a long meeting: `index` counts from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Section {
+    pub index: usize,
+    pub count: usize,
+}
+
+/// The `enhance-state` event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnhanceState {
+    pub meeting_id: String,
+    pub status: &'static str,
+    pub elapsed_secs: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<Section>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl EnhanceState {
+    /// The last state of a run that ended without an error, or a status
+    /// change outside a run.
+    pub fn ended(id: &store::MeetingId, status: &'static str, elapsed_secs: u64) -> Self {
+        Self {
+            meeting_id: id.as_str().to_owned(),
+            status,
+            elapsed_secs,
+            section: None,
+            error: None,
+        }
+    }
+
+    pub fn error(id: &store::MeetingId, elapsed_secs: u64, error: String) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::ended(id, ENHANCE_ERROR, elapsed_secs)
+        }
+    }
+}
+
+/// The `enhance-text` event: the whole text of the current pass so far.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnhanceText {
+    pub meeting_id: String,
+    pub text: String,
+}
+
+/// A meeting's enhanced notes and where they were made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnhancedNotes {
+    /// `enhanced.md` without its frontmatter.
+    pub text: String,
+    /// `list`, `file` or `server`.
+    pub source: &'static str,
+    /// The model's name to show.
+    pub model: String,
+    /// `this-mac` or the server's host.
+    pub ran_on: String,
+    /// RFC 3339, or empty when the file does not say.
+    pub generated_at: String,
+    pub edited: bool,
+}
+
+impl From<store::EnhancedNotes> for EnhancedNotes {
+    fn from(notes: store::EnhancedNotes) -> Self {
+        let ran_on = notes.ran_on.as_ref().map(|r| r.as_str().to_owned());
+        // A file without `source` (edited by hand) says it by where it ran.
+        let source = notes.source.unwrap_or(match notes.ran_on {
+            Some(store::RanOn::Host(_)) => store::NotesSourceKind::Server,
+            _ => store::NotesSourceKind::List,
+        });
+        Self {
+            text: notes.body,
+            source: source.as_str(),
+            // Issue 038: a list model's catalog id becomes its name here.
+            model: notes.model.unwrap_or_default(),
+            ran_on: ran_on.unwrap_or_else(|| "this-mac".to_owned()),
+            generated_at: notes
+                .generated_at
+                .map(|t| t.to_rfc3339())
+                .unwrap_or_default(),
+            edited: notes.edited,
+        }
+    }
+}
+
+/// A model of Mneme's list of notes models. Issue 038 fills the list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotesModelInfo {
+    #[serde(flatten)]
+    pub model: ModelInfo,
+    /// `small`, `standard` or `large`.
+    pub tier: &'static str,
+    pub license: String,
+    pub recommended: bool,
+    pub too_large: bool,
+}
+
+/// A `.gguf` file's details. Issue 038 reads them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelFileInfo {
+    pub path: String,
+    pub name: String,
+    pub size_bytes: u64,
+    pub context_tokens: u64,
+    pub too_large: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,17 +411,20 @@ mod tests {
                 duration_secs: None,
                 status: STATUS_RECORDING,
                 collection: Some("Acme".into()),
+                has_enhanced: true,
             },
             notes: "n".into(),
             transcript_line_count: 2,
             folder_path: "/tmp/x".into(),
+            enhanced: ENHANCE_OUT_OF_DATE,
         };
         assert_eq!(
             serde_json::to_value(&meeting).unwrap(),
             json!({
                 "id": "m1", "title": "Weekly", "startedAt": "2026-11-12T10:00:00+01:00",
-                "durationSecs": null, "status": "recording", "collection": "Acme", "notes": "n",
-                "transcriptLineCount": 2, "folderPath": "/tmp/x"
+                "durationSecs": null, "status": "recording", "collection": "Acme",
+                "hasEnhanced": true, "notes": "n", "transcriptLineCount": 2,
+                "folderPath": "/tmp/x", "enhanced": "outOfDate"
             })
         );
         assert_eq!(
@@ -248,6 +452,68 @@ mod tests {
             })
             .unwrap(),
             json!({ "microphone": "granted", "systemAudio": "undetermined" })
+        );
+    }
+
+    #[test]
+    fn enhanced_notes_types_serialize_with_the_contract_field_names() {
+        let id = store::MeetingId::from("m1");
+        assert_eq!(
+            serde_json::to_value(EnhanceState {
+                section: Some(Section { index: 2, count: 3 }),
+                ..EnhanceState::ended(&id, ENHANCE_RUNNING, 4)
+            })
+            .unwrap(),
+            json!({
+                "meetingId": "m1", "status": "running", "elapsedSecs": 4,
+                "section": { "index": 2, "count": 3 }
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(EnhanceState::error(&id, 1, "boom".into())).unwrap(),
+            json!({ "meetingId": "m1", "status": "error", "elapsedSecs": 1, "error": "boom" })
+        );
+        assert_eq!(
+            serde_json::to_value(EnhanceText {
+                meeting_id: "m1".into(),
+                text: "t".into()
+            })
+            .unwrap(),
+            json!({ "meetingId": "m1", "text": "t" })
+        );
+        let settings = store::Settings {
+            default_model_id: None,
+            language: "en".into(),
+            global_shortcut: None,
+            meetings_root: "/tmp/Mneme".into(),
+            spellcheck: false,
+            microphone_id: None,
+            notes_source: Some(store::NotesSource::Server {
+                base_url: "http://localhost:1234".into(),
+                model: "m".into(),
+                context_tokens: 8192,
+            }),
+            auto_enhance: true,
+            approved_hosts: vec!["studio.local".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(Settings::new(settings, true)).unwrap(),
+            json!({
+                "defaultModelId": null, "language": "en", "globalShortcut": null,
+                "meetingsRoot": "/tmp/Mneme", "spellcheck": false, "microphoneId": null,
+                "notesSource": {
+                    "kind": "server", "baseUrl": "http://localhost:1234", "model": "m",
+                    "contextTokens": 8192, "hasApiKey": true
+                },
+                "autoEnhance": true, "approvedHosts": ["studio.local"]
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(NotesSource::List {
+                model_id: "x".into()
+            })
+            .unwrap(),
+            json!({ "kind": "list", "modelId": "x" })
         );
     }
 }

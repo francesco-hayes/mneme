@@ -95,25 +95,79 @@ test("every method of the Tauri implementation calls its backend command", async
       "request_permission",
       { kind: "systemAudio" },
     ],
+    [
+      tauriApi.enhanceMeeting("m1"),
+      "enhance_meeting",
+      { id: "m1", replaceEdited: false },
+    ],
+    [
+      tauriApi.enhanceMeeting("m1", true),
+      "enhance_meeting",
+      { id: "m1", replaceEdited: true },
+    ],
+    [
+      tauriApi.approveHost("studio.local:1234"),
+      "approve_host",
+      { host: "studio.local:1234" },
+    ],
+    [tauriApi.cancelEnhance(), "cancel_enhance"],
+    [tauriApi.getEnhancedNotes("m1"), "get_enhanced_notes", { id: "m1" }],
+    [
+      tauriApi.saveEnhancedNotes("m1", "t"),
+      "save_enhanced_notes",
+      { id: "m1", text: "t" },
+    ],
+    [tauriApi.listNotesModels(), "list_notes_models"],
+    [tauriApi.chooseModelFile(), "choose_model_file"],
+    [tauriApi.getModelFile("/m.gguf"), "get_model_file", { path: "/m.gguf" }],
+    [
+      tauriApi.testNotesServer("http://localhost:1234"),
+      "test_notes_server",
+      { baseUrl: "http://localhost:1234", apiKey: null },
+    ],
+    [
+      tauriApi.setNotesServerKey(null),
+      "set_notes_server_key",
+      { apiKey: null },
+    ],
   ];
-  // The four subscriptions are the only methods that are not commands,
-  // besides the twelve enhanced-notes placeholders (tested below).
-  expect(calls).toHaveLength(methods.length - 4 - 12);
+  // The six subscriptions are the only methods that are not commands;
+  // `enhanceMeeting` is called twice.
+  expect(calls).toHaveLength(methods.length - 6 + 1);
   for (const [result, command, args] of calls) {
     await expect(result, command).resolves.toBe("result");
     expect(invoke, command).toHaveBeenCalledWith(command, args);
   }
 });
 
-test("the enhanced-notes methods are placeholders until issue 042", async () => {
+test("enhancement states and text are subscribed to", async () => {
   const tauriApi = await loadTauriApi();
+  listen.mockResolvedValue(vi.fn());
+  const states: unknown[] = [];
+  const texts: unknown[] = [];
+
+  tauriApi.onEnhanceState((state) => states.push(state));
+  tauriApi.onEnhanceText((text) => texts.push(text));
+  expect(listen).toHaveBeenCalledWith("enhance-state", expect.any(Function));
+  expect(listen).toHaveBeenCalledWith("enhance-text", expect.any(Function));
+  const state = { meetingId: "m1", status: "running", elapsedSecs: 1 };
+  const text = { meetingId: "m1", text: "# Title" };
+  (listen.mock.calls[0][1] as (e: { payload: unknown }) => void)({
+    payload: state,
+  });
+  (listen.mock.calls[1][1] as (e: { payload: unknown }) => void)({
+    payload: text,
+  });
+  expect(states).toEqual([state]);
+  expect(texts).toEqual([text]);
+});
+
+test("a refusal code reaches the UI as the error's message", async () => {
+  const tauriApi = await loadTauriApi();
+  invoke.mockRejectedValue("needsHostApproval");
   await expect(tauriApi.enhanceMeeting("m1")).rejects.toThrow(
-    "not available in this build yet",
+    /^needsHostApproval$/,
   );
-  await expect(tauriApi.listNotesModels()).resolves.toEqual([]);
-  await expect(tauriApi.getEnhancedNotes("m1")).resolves.toBeNull();
-  expect(invoke).not.toHaveBeenCalled();
-  expect(listen).not.toHaveBeenCalled();
 });
 
 test("a backend refusal reaches the UI as an Error with the backend's sentence", async () => {

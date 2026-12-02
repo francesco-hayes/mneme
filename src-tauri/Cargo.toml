@@ -27,6 +27,12 @@ mneme-audio = { path = "../crates/mneme-audio" }
 mneme-transcribe = { path = "../crates/mneme-transcribe" }
 mneme-store = { path = "../crates/mneme-store" }
 mneme-pipeline = { path = "../crates/mneme-pipeline" }
+# Enhanced notes (issue 042): the prompt, the long-meeting split and the
+# output checks, with no model or network in it.
+mneme-enhance = { path = "../crates/mneme-enhance" }
+# The notes server client: the only way this crate reaches the network, and
+# only for a server the user saved (PRD 07; scripts/audit-local-only.sh).
+mneme-chat-client = { path = "../crates/mneme-chat-client" }
 
 # Move to Trash for a deleted meeting (NSFileManager). Already in the tree
 # through mneme-audio and Tauri; only these three classes are turned on.

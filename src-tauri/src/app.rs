@@ -8,11 +8,12 @@
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use mneme_audio::{MicChoice, PermissionStatus, SourceStatus};
+use mneme_chat_client::{ApiKey, KeyStore};
 use mneme_core::Speaker;
 use mneme_pipeline::{
     AudioError, AudioSource, EndReason, Language, RecorderOptions, Session, SessionConfig,
@@ -27,6 +28,12 @@ use mneme_transcribe::ModelStore;
 use crate::dto;
 pub use crate::permissions::PermissionKind;
 use crate::permissions::{self, RequestAction, StartDecision, SystemAudioSeen};
+
+mod enhance;
+pub use enhance::{
+    CANCELLED_BY_MEETING, ModelPlan, NEEDS_HOST_APPROVAL, NEEDS_REPLACE_CONFIRM, OpenedModel,
+    ServerModel, ServerPlan,
+};
 
 /// Errors cross to the UI as one readable sentence.
 pub type Result<T> = std::result::Result<T, String>;
@@ -105,6 +112,18 @@ pub trait Host: Send + Sync + 'static {
     /// A start began loading its model. The window has been sent an idle
     /// state with `starting` set; the menu bar redraws.
     fn starting(&self) {}
+    /// Sends an enhancement state to the window.
+    fn enhance_state(&self, state: &dto::EnhanceState);
+    /// Sends the text of the enhancement so far to the window.
+    fn enhance_text(&self, text: &dto::EnhanceText);
+    /// Where the notes server's API keys are kept: the Keychain.
+    fn notes_keys(&self) -> &dyn KeyStore;
+    /// Opens the notes model of one run. The one place a run's model comes
+    /// from, whichever engine runs it. Called on the run's thread; may be
+    /// slow (a bundled model loads here).
+    fn open_notes_model(&self, plan: ModelPlan) -> Result<OpenedModel>;
+    /// The models a notes server offers (`GET /v1/models`).
+    fn list_server_models(&self, base_url: &str, key: Option<&ApiKey>) -> Result<Vec<String>>;
 }
 
 /// A meeting that is being recorded or stopped.
@@ -253,6 +272,13 @@ pub struct AppCore {
     /// Signalled whenever a load ends.
     warm_changed: Condvar,
     tick: Duration,
+    /// The enhancement under way. Never locked before `recording`: the
+    /// order is `recording`, `enhancing`.
+    enhancing: Mutex<enhance::Enhancing>,
+    /// Signalled whenever a run ends.
+    enhance_changed: Condvar,
+    /// The core itself, for the threads it starts from `&self`.
+    me: Weak<AppCore>,
 }
 
 impl AppCore {
@@ -289,7 +315,7 @@ impl AppCore {
         }
         let store = open_store(&settings.get().meetings_root)?;
         let microphone = MicChoice::new(settings.get().microphone_id);
-        Ok(Arc::new(Self {
+        Ok(Arc::new_cyclic(|me| Self {
             host,
             settings,
             models,
@@ -302,6 +328,9 @@ impl AppCore {
             warm: Mutex::default(),
             warm_changed: Condvar::new(),
             tick,
+            enhancing: Mutex::default(),
+            enhance_changed: Condvar::new(),
+            me: me.clone(),
         }))
     }
 
@@ -343,10 +372,12 @@ impl AppCore {
 
     fn meeting_dto(&self, store: &Store, id: &MeetingId) -> Result<dto::Meeting> {
         let meeting = store.load_meeting(id).map_err(msg)?;
+        let live = self.live(id).is_some();
         Ok(dto::Meeting::from_store(
             &meeting,
             store.root(),
-            self.live(id).is_some(),
+            live,
+            self.enhance_status(store, id, live),
         ))
     }
 
@@ -387,6 +418,11 @@ impl AppCore {
     pub fn save_notes(&self, id: &str, notes: &str) -> Result<dto::MeetingSummary> {
         let id = MeetingId::from(id);
         let live = self.live(&id);
+        // A meeting being recorded has no enhanced notes yet.
+        let enhanced_before = match &live {
+            Some(_) => None,
+            None => self.store().enhanced_status(&id).ok(),
+        };
         let saved = match &live {
             Some(live) => {
                 let at_ms = u64::try_from(live.session.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -402,6 +438,7 @@ impl AppCore {
                 "folder of {id} after a title from its notes: {error}"
             ));
         }
+        self.notes_saved(&id, enhanced_before);
         Ok(dto::MeetingSummary::from_store(
             &saved.meeting,
             self.store().root(),
@@ -560,12 +597,17 @@ impl AppCore {
             *recording = Recording::Starting {
                 model_id: model.0.clone(),
             };
+            // Never while recording: a start cancels an enhancement. Under
+            // the recording lock, so no run can begin after this.
+            self.cancel_run(enhance::CancelReason::MeetingStarted);
             model
         };
         self.changed.notify_all();
         // Still idle, so the window can disable its own start meanwhile.
         self.emit_state();
         self.host.starting();
+        // The run's model is freed and its request closed before recording.
+        self.cancel_run_for_start();
 
         match self.start_session(&model_id, &model_path, collection) {
             Ok((live, engine)) => {
@@ -911,6 +953,9 @@ impl AppCore {
         // Idle only now: a `getMeeting` right after the idle state must see
         // the final status, duration and line count.
         self.set_recording(Recording::Idle);
+        if result.is_ok() && !hurry && !self.quitting.load(Ordering::SeqCst) {
+            self.auto_enhance(&live.meeting_id);
+        }
         result
     }
 
@@ -932,7 +977,12 @@ impl AppCore {
             log(format_args!("renaming the folder of {id}: {error}"));
         }
         let meeting = live.store.load_meeting(id).map_err(msg)?;
-        Ok(dto::Meeting::from_store(&meeting, live.store.root(), false))
+        Ok(dto::Meeting::from_store(
+            &meeting,
+            live.store.root(),
+            false,
+            self.enhance_status(&live.store, id, false),
+        ))
     }
 
     /// Drops this engine from the warm cache, if it is the one there.
@@ -953,6 +1003,9 @@ impl AppCore {
     /// call more than once.
     pub fn shutdown(&self) {
         self.quitting.store(true, Ordering::SeqCst);
+        // No run starts once `quitting` is set; one under way is cancelled
+        // and its model freed before anything else goes.
+        self.cancel_run_for_quit();
         loop {
             let recording = self.recording();
             match &*recording {
@@ -1084,6 +1137,11 @@ impl AppCore {
     }
 
     fn apply_settings(&self, patch: &SettingsPatch) -> Result<Settings> {
+        // The server client's rules, before the address is saved: HTTPS off
+        // this Mac and the local network, no user name or query.
+        if let Patch::Set(mneme_store::NotesSource::Server { base_url, .. }) = &patch.notes_source {
+            mneme_chat_client::ServerUrl::parse(base_url.trim()).map_err(msg)?;
+        }
         if let Patch::Set(id) = &patch.default_model_id
             && !self.models.is_installed(id.trim())
         {

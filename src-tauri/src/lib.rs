@@ -133,6 +133,16 @@ pub fn run() {
             commands::list_microphones,
             commands::get_permissions,
             commands::request_permission,
+            commands::enhance_meeting,
+            commands::approve_host,
+            commands::cancel_enhance,
+            commands::get_enhanced_notes,
+            commands::save_enhanced_notes,
+            commands::list_notes_models,
+            commands::choose_model_file,
+            commands::get_model_file,
+            commands::test_notes_server,
+            commands::set_notes_server_key,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Mneme");
@@ -144,9 +154,10 @@ pub fn run() {
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
-        // Every way out, Quit Mneme and Cmd+Q included: stop the session,
-        // wait for a model load under way and free the warm Whisper engine
-        // before the process ends (an engine alive at exit aborts it).
+        // Every way out, Quit Mneme and Cmd+Q included: cancel an
+        // enhancement and wait for it, stop the session, wait for a model
+        // load under way and free the warm Whisper engine before the process
+        // ends (an engine alive at exit aborts it).
         // `shutdown` is final, so it runs only here.
         RunEvent::Exit => {
             if let Some(state) = handle.try_state::<AppState>()

@@ -6,7 +6,7 @@
 use std::fs::File;
 use std::sync::Arc;
 
-use mneme_store::{Settings, SettingsPatch};
+use mneme_store::SettingsPatch;
 use tauri::{AppHandle, State};
 
 use crate::app::{AppCore, PermissionKind};
@@ -162,8 +162,11 @@ pub async fn delete_model(state: State<'_, AppState>, id: String) -> CommandResu
 }
 
 #[tauri::command]
-pub async fn get_settings(state: State<'_, AppState>) -> CommandResult<Settings> {
-    run(state, |core| Ok(core.get_settings())).await
+pub async fn get_settings(state: State<'_, AppState>) -> CommandResult<dto::Settings> {
+    run(state, |core| {
+        Ok(core.settings_for_window(core.get_settings()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -171,11 +174,12 @@ pub async fn update_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     patch: SettingsPatch,
-) -> CommandResult<Settings> {
+) -> CommandResult<dto::Settings> {
     // Through the shortcut module: a new global shortcut is registered
     // with the system before it is saved.
     run(state, move |core| {
         crate::shortcut::update_settings(&app, core, &patch)
+            .map(|settings| core.settings_for_window(settings))
     })
     .await
 }
@@ -197,4 +201,101 @@ pub async fn request_permission(
 ) -> CommandResult<&'static str> {
     let kind = PermissionKind::parse(&kind)?;
     run(state, move |core| Ok(core.request_permission(kind))).await
+}
+
+// ---- Enhanced notes (issue 042) ----
+
+#[tauri::command]
+pub async fn enhance_meeting(
+    state: State<'_, AppState>,
+    id: String,
+    replace_edited: Option<bool>,
+) -> CommandResult<()> {
+    run(state, move |core| {
+        core.enhance_meeting(&id, replace_edited.unwrap_or(false))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn approve_host(state: State<'_, AppState>, host: String) -> CommandResult<()> {
+    run(state, move |core| core.approve_host(&host)).await
+}
+
+#[tauri::command]
+pub async fn cancel_enhance(state: State<'_, AppState>) -> CommandResult<()> {
+    run(state, |core| {
+        core.cancel_enhance();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_enhanced_notes(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<Option<dto::EnhancedNotes>> {
+    run(state, move |core| core.get_enhanced_notes(&id)).await
+}
+
+#[tauri::command]
+pub async fn save_enhanced_notes(
+    state: State<'_, AppState>,
+    id: String,
+    text: String,
+) -> CommandResult<()> {
+    run(state, move |core| core.save_enhanced_notes(&id, &text)).await
+}
+
+#[tauri::command]
+pub async fn list_notes_models(
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<dto::NotesModelInfo>> {
+    run(state, |core| Ok(core.list_notes_models())).await
+}
+
+#[tauri::command]
+pub async fn choose_model_file(
+    state: State<'_, AppState>,
+) -> CommandResult<Option<dto::ModelFileInfo>> {
+    run(state, |core| core.choose_model_file()).await
+}
+
+#[tauri::command]
+pub async fn get_model_file(
+    state: State<'_, AppState>,
+    path: String,
+) -> CommandResult<Option<dto::ModelFileInfo>> {
+    run(state, move |core| core.get_model_file(&path)).await
+}
+
+/// `{ models }`, as the contract's `testNotesServer` resolves.
+#[derive(serde::Serialize)]
+pub struct ServerModels {
+    models: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn test_notes_server(
+    state: State<'_, AppState>,
+    base_url: String,
+    api_key: Option<String>,
+) -> CommandResult<ServerModels> {
+    run(state, move |core| {
+        let models = core.test_notes_server(&base_url, api_key.as_deref())?;
+        Ok(ServerModels { models })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_notes_server_key(
+    state: State<'_, AppState>,
+    api_key: Option<String>,
+) -> CommandResult<()> {
+    run(state, move |core| {
+        core.set_notes_server_key(api_key.as_deref())
+    })
+    .await
 }
