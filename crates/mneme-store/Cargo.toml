@@ -12,6 +12,8 @@ chrono = { version = "0.4.45", default-features = false, features = ["std", "clo
 # Random meeting ids.
 uuid = { version = "1.29.2", features = ["v4"] }
 thiserror = "2.0.21"
+# `source_hash` in `enhanced.md`: the notes and transcript it was made from.
+sha2 = "0.11.1"
 # The note timeline is one JSON object per line.
 serde = { workspace = true }
 serde_json = { workspace = true }

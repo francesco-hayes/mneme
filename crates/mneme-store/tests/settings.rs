@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::thread;
 
 use mneme_store::{
-    DEFAULT_LANGUAGE, Error, Patch, SETTINGS_FILE, Settings, SettingsPatch, SettingsStore,
-    SettingsWarning, safe_write,
+    DEFAULT_LANGUAGE, Error, NotesSource, NotesSourceKind, Patch, SETTINGS_FILE, Settings,
+    SettingsPatch, SettingsStore, SettingsWarning, safe_write,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -43,6 +43,9 @@ fn defaults() -> Settings {
         meetings_root: PathBuf::from(DEFAULT_ROOT),
         spellcheck: false,
         microphone_id: None,
+        notes_source: None,
+        auto_enhance: false,
+        approved_hosts: Vec::new(),
     }
 }
 
@@ -121,6 +124,9 @@ fn a_patch_that_changes_nothing_writes_nothing() {
             meetings_root: Patch::Clear,
             spellcheck: Patch::Keep,
             microphone_id: Patch::Keep,
+            notes_source: Patch::Keep,
+            auto_enhance: Patch::Keep,
+            approved_hosts: Patch::Keep,
         })
         .unwrap();
 
@@ -155,6 +161,13 @@ fn the_file_uses_the_names_of_the_frontend_contract() {
             meetings_root: Patch::Set(PathBuf::from("/Users/ana/Notes/Meetings")),
             spellcheck: Patch::Set(true),
             microphone_id: set("coreaudio:BuiltInMicrophoneDevice"),
+            notes_source: Patch::Set(NotesSource::Server {
+                base_url: "http://localhost:1234".to_owned(),
+                model: "qwen3.5-4b".to_owned(),
+                context_tokens: 32768,
+            }),
+            auto_enhance: Patch::Set(true),
+            approved_hosts: Patch::Set(vec!["notes.example.com".to_owned()]),
         })
         .unwrap();
 
@@ -165,6 +178,14 @@ fn the_file_uses_the_names_of_the_frontend_contract() {
         "meetingsRoot": "/Users/ana/Notes/Meetings",
         "spellcheck": true,
         "microphoneId": "coreaudio:BuiltInMicrophoneDevice",
+        "notesSource": {
+            "kind": "server",
+            "baseUrl": "http://localhost:1234",
+            "model": "qwen3.5-4b",
+            "contextTokens": 32768,
+        },
+        "autoEnhance": true,
+        "approvedHosts": ["notes.example.com"],
     });
     assert_eq!(json_of(&path), expected);
     // What a Tauri command returns to the frontend has the same names.
@@ -178,6 +199,9 @@ fn the_file_uses_the_names_of_the_frontend_contract() {
             "meetingsRoot": DEFAULT_ROOT,
             "spellcheck": false,
             "microphoneId": null,
+            "notesSource": null,
+            "autoEnhance": false,
+            "approvedHosts": [],
         })
     );
 
@@ -188,7 +212,7 @@ fn the_file_uses_the_names_of_the_frontend_contract() {
         text,
         serde_json::to_string_pretty(&json_of(&path)).unwrap() + "\n"
     );
-    assert_eq!(text.lines().count(), 8, "{text}");
+    assert_eq!(text.lines().count(), 18, "{text}");
     assert!(text.contains("\n  \"language\": \"en\""), "{text}");
     assert_eq!(names_in(dir.path()), [SETTINGS_FILE]);
 }
@@ -295,6 +319,9 @@ fn keep_clear_and_set_are_three_different_things() {
         meetings_root: Patch::Set(PathBuf::from("/Volumes/Work/Meetings")),
         spellcheck: Patch::Keep,
         microphone_id: Patch::Keep,
+        notes_source: Patch::Keep,
+        auto_enhance: Patch::Keep,
+        approved_hosts: Patch::Keep,
     };
     let after_all_set = store.update(&all_set).unwrap();
     assert_eq!(after_all_set.global_shortcut.as_deref(), Some("Alt+Space"));
@@ -404,6 +431,9 @@ fn a_patch_from_the_frontend_tells_null_from_absent() {
             meetings_root: Patch::Set(PathBuf::from("/Volumes/Work")),
             spellcheck: Patch::Keep,
             microphone_id: Patch::Keep,
+            notes_source: Patch::Keep,
+            auto_enhance: Patch::Keep,
+            approved_hosts: Patch::Keep,
         }
     );
     assert_eq!(
@@ -415,6 +445,9 @@ fn a_patch_from_the_frontend_tells_null_from_absent() {
             meetings_root: Patch::Clear,
             spellcheck: Patch::Keep,
             microphone_id: Patch::Keep,
+            notes_source: Patch::Keep,
+            auto_enhance: Patch::Keep,
+            approved_hosts: Patch::Keep,
         }
     );
 
@@ -539,6 +572,9 @@ fn values_survive_a_reopen() {
             meetings_root: Patch::Set(PathBuf::from("/Volumes/Work/Réunions")),
             spellcheck: Patch::Keep,
             microphone_id: Patch::Keep,
+            notes_source: Patch::Keep,
+            auto_enhance: Patch::Keep,
+            approved_hosts: Patch::Keep,
         })
         .unwrap();
 
@@ -554,6 +590,9 @@ fn values_survive_a_reopen() {
             meetings_root: PathBuf::from("/Volumes/Work/Réunions"),
             spellcheck: false,
             microphone_id: None,
+            notes_source: None,
+            auto_enhance: false,
+            approved_hosts: Vec::new(),
         }
     );
 
@@ -814,6 +853,9 @@ fn one_bad_value_costs_only_that_setting_and_stays_in_the_file() {
             meetings_root: PathBuf::from("/Volumes/Work/Meetings"),
             spellcheck: false,
             microphone_id: None,
+            notes_source: None,
+            auto_enhance: false,
+            approved_hosts: Vec::new(),
         }
     );
     match warnings.as_slice() {
@@ -1378,6 +1420,9 @@ fn updates_from_several_threads_are_all_kept() {
         meetings_root: PathBuf::from(format!("/roots/3-{last}")),
         spellcheck: false,
         microphone_id: None,
+        notes_source: None,
+        auto_enhance: false,
+        approved_hosts: Vec::new(),
     };
     assert_eq!(store.get(), expected);
     assert_eq!(open_clean(&path).get(), expected);
@@ -1411,4 +1456,303 @@ fn the_microphone_is_the_default_until_one_is_chosen() {
     let sent: SettingsPatch = serde_json::from_str(r#"{"microphoneId": null}"#).unwrap();
     assert_eq!(store.update(&sent).unwrap(), defaults());
     assert_eq!(json_of(&path), json!({}));
+}
+
+// Enhanced notes: the notes source, auto-enhance and approved hosts
+
+fn server(base_url: &str, model: &str, context_tokens: u32) -> NotesSource {
+    NotesSource::Server {
+        base_url: base_url.to_owned(),
+        model: model.to_owned(),
+        context_tokens,
+    }
+}
+
+#[test]
+fn a_file_from_before_enhanced_notes_reads_them_as_defaults() {
+    let (_dir, path) = data_dir();
+    let old = json!({
+        "defaultModelId": "large-v3-turbo",
+        "language": "en",
+        "globalShortcut": "CmdOrCtrl+Shift+M",
+        "meetingsRoot": "/Users/ana/Notes/Meetings",
+        "spellcheck": true,
+        "microphoneId": "coreaudio:BuiltInMicrophoneDevice",
+    });
+    write_json(&path, &old);
+    let before = fs::read(&path).unwrap();
+
+    let settings = open_clean(&path).get();
+
+    assert_eq!(settings.notes_source, None);
+    assert!(!settings.auto_enhance);
+    assert!(settings.approved_hosts.is_empty());
+    assert_eq!(settings.default_model_id.as_deref(), Some("large-v3-turbo"));
+    assert!(settings.spellcheck);
+    // Opening never rewrites the file.
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn each_kind_of_notes_source_is_saved_and_read_back() {
+    let (_dir, path) = data_dir();
+    let store = open_clean(&path);
+
+    for (source, file) in [
+        (
+            NotesSource::List {
+                model_id: "qwen3.5-4b".to_owned(),
+            },
+            json!({ "kind": "list", "modelId": "qwen3.5-4b" }),
+        ),
+        (
+            NotesSource::File {
+                path: PathBuf::from("/Users/ana/Models/Qwen3.5-4B-Q4_K_M.gguf"),
+            },
+            json!({ "kind": "file", "path": "/Users/ana/Models/Qwen3.5-4B-Q4_K_M.gguf" }),
+        ),
+        (
+            server("http://localhost:1234", "qwen3.5-4b", 32768),
+            json!({
+                "kind": "server", "baseUrl": "http://localhost:1234",
+                "model": "qwen3.5-4b", "contextTokens": 32768
+            }),
+        ),
+    ] {
+        let kind = source.kind();
+        let settings = store
+            .update(&SettingsPatch {
+                notes_source: Patch::Set(source.clone()),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+        assert_eq!(settings.notes_source.as_ref(), Some(&source));
+        assert_eq!(file["kind"], json!(kind.as_str()));
+        assert_eq!(json_of(&path), json!({ "notesSource": file }));
+        assert_eq!(open_clean(&path).get().notes_source, Some(source));
+    }
+    assert_eq!(server("u", "m", 1).kind(), NotesSourceKind::Server);
+
+    // `null` from the frontend clears it.
+    let sent: SettingsPatch = serde_json::from_str(r#"{"notesSource": null}"#).unwrap();
+    assert_eq!(store.update(&sent).unwrap(), defaults());
+    assert_eq!(json_of(&path), json!({}));
+}
+
+#[test]
+fn text_in_a_notes_source_is_trimmed() {
+    let (_dir, path) = data_dir();
+    let store = open_clean(&path);
+
+    let settings = store
+        .update(&SettingsPatch {
+            notes_source: Patch::Set(server("  http://10.0.0.5:8080 ", " gemma ", 8192)),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+
+    assert_eq!(
+        settings.notes_source,
+        Some(server("http://10.0.0.5:8080", "gemma", 8192))
+    );
+}
+
+#[test]
+fn an_api_key_sent_with_a_server_never_reaches_the_file() {
+    let (dir, path) = data_dir();
+    let store = open_clean(&path);
+
+    // As the frontend might send it, with the contract's `hasApiKey` and a
+    // key that should have gone to the Keychain.
+    let sent: SettingsPatch = serde_json::from_str(
+        r#"{"notesSource": {"kind": "server", "baseUrl": "https://notes.example.com",
+            "model": "m", "contextTokens": 16384, "hasApiKey": true,
+            "apiKey": "sk-test-not-a-real-key"}}"#,
+    )
+    .unwrap();
+    let settings = store.update(&sent).unwrap();
+
+    assert_eq!(
+        settings.notes_source,
+        Some(server("https://notes.example.com", "m", 16384))
+    );
+    for name in names_in(dir.path()) {
+        let text = fs::read_to_string(dir.path().join(&name)).unwrap();
+        assert!(!text.contains("sk-test"), "{name}: {text}");
+        assert!(!text.contains("piKey"), "{name}: {text}");
+    }
+    let returned = serde_json::to_string(&settings).unwrap();
+    assert!(!returned.contains("sk-test"), "{returned}");
+}
+
+#[test]
+fn a_notes_source_that_cannot_be_used_is_refused_and_changes_nothing() {
+    let (_dir, path) = data_dir();
+    let store = open_clean(&path);
+    let good = server("http://localhost:1234", "m", 4096);
+    store
+        .update(&SettingsPatch {
+            notes_source: Patch::Set(good.clone()),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    let before = fs::read(&path).unwrap();
+
+    for bad in [
+        NotesSource::List {
+            model_id: "  ".to_owned(),
+        },
+        NotesSource::File {
+            path: PathBuf::from("Models/model.gguf"),
+        },
+        NotesSource::File {
+            path: PathBuf::new(),
+        },
+        server("", "m", 4096),
+        server("http://localhost:1234", " ", 4096),
+        server("http://localhost:1234", "m", 0),
+    ] {
+        let err = store
+            .update(&SettingsPatch {
+                notes_source: Patch::Set(bad.clone()),
+                auto_enhance: Patch::Set(true),
+                ..SettingsPatch::default()
+            })
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::InvalidSetting {
+                    key: "notesSource",
+                    ..
+                }
+            ),
+            "{bad:?}: {err:?}"
+        );
+        assert_eq!(fs::read(&path).unwrap(), before, "{bad:?}");
+        assert_eq!(store.get().notes_source.as_ref(), Some(&good));
+        assert!(!store.get().auto_enhance);
+    }
+
+    // An unknown kind is an error of the patch itself.
+    let unknown = serde_json::from_str::<SettingsPatch>(r#"{"notesSource": {"kind": "cloud"}}"#);
+    assert!(unknown.is_err());
+}
+
+#[test]
+fn a_bad_notes_source_in_the_file_is_a_warning_and_the_rest_is_kept() {
+    let (_dir, path) = data_dir();
+    for bad in [
+        json!("server"),
+        json!({ "kind": "cloud" }),
+        json!({ "kind": "server", "baseUrl": "http://localhost:1234" }),
+        json!({ "kind": "file", "path": "relative.gguf" }),
+        json!({ "kind": "server", "baseUrl": "x", "model": "m", "contextTokens": -1 }),
+    ] {
+        write_json(
+            &path,
+            &json!({ "notesSource": bad, "autoEnhance": true, "language": "en" }),
+        );
+        let before = fs::read(&path).unwrap();
+
+        let (store, warnings) = open(&path);
+
+        assert_eq!(store.get().notes_source, None, "{bad}");
+        assert!(store.get().auto_enhance, "{bad}");
+        match warnings.as_slice() {
+            [SettingsWarning::InvalidValue { key, .. }] => assert_eq!(*key, "notesSource"),
+            other => panic!("{bad}: {other:?}"),
+        }
+        assert_eq!(fs::read(&path).unwrap(), before, "{bad}");
+    }
+}
+
+#[test]
+fn auto_enhance_is_off_until_turned_on() {
+    let (_dir, path) = data_dir();
+    let store = open_clean(&path);
+    assert!(!store.get().auto_enhance);
+
+    let sent: SettingsPatch = serde_json::from_str(r#"{"autoEnhance": true}"#).unwrap();
+    assert!(store.update(&sent).unwrap().auto_enhance);
+    assert_eq!(json_of(&path), json!({ "autoEnhance": true }));
+    assert!(open_clean(&path).get().auto_enhance);
+
+    let sent: SettingsPatch = serde_json::from_str(r#"{"autoEnhance": null}"#).unwrap();
+    assert_eq!(store.update(&sent).unwrap(), defaults());
+
+    write_json(&path, &json!({ "autoEnhance": "yes" }));
+    let (store, warnings) = open(&path);
+    assert!(!store.get().auto_enhance);
+    match warnings.as_slice() {
+        [SettingsWarning::InvalidValue { key, .. }] => assert_eq!(*key, "autoEnhance"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn approving_a_host_adds_it_once() {
+    let (_dir, path) = data_dir();
+    let store = open_clean(&path);
+    assert!(store.get().approved_hosts.is_empty());
+
+    store.approve_host(" Notes.Example.com ").unwrap();
+    store.approve_host("notes.example.com").unwrap();
+    let settings = store.approve_host("192.168.1.20:8080").unwrap();
+
+    assert_eq!(
+        settings.approved_hosts,
+        ["notes.example.com", "192.168.1.20:8080"]
+    );
+    assert_eq!(
+        json_of(&path),
+        json!({ "approvedHosts": ["notes.example.com", "192.168.1.20:8080"] })
+    );
+    assert_eq!(open_clean(&path).get(), settings);
+
+    let err = store.approve_host("  ").unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::InvalidSetting {
+                key: "approvedHosts",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(store.get(), settings);
+}
+
+#[test]
+fn the_approved_hosts_can_be_replaced_or_cleared() {
+    let (_dir, path) = data_dir();
+    let store = open_clean(&path);
+    store.approve_host("a.example.com").unwrap();
+
+    let replaced = store
+        .update(&SettingsPatch {
+            approved_hosts: Patch::Set(vec![
+                "B.example.com".to_owned(),
+                " ".to_owned(),
+                "b.example.com".to_owned(),
+            ]),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    assert_eq!(replaced.approved_hosts, ["b.example.com"]);
+
+    let sent: SettingsPatch = serde_json::from_str(r#"{"approvedHosts": []}"#).unwrap();
+    assert_eq!(store.update(&sent).unwrap(), defaults());
+    assert_eq!(json_of(&path), json!({}));
+
+    for bad in [json!("a.example.com"), json!(["a.example.com", 7])] {
+        write_json(&path, &json!({ "approvedHosts": bad }));
+        let (store, warnings) = open(&path);
+        assert!(store.get().approved_hosts.is_empty(), "{bad}");
+        match warnings.as_slice() {
+            [SettingsWarning::InvalidValue { key, .. }] => assert_eq!(*key, "approvedHosts"),
+            other => panic!("{bad}: {other:?}"),
+        }
+    }
 }

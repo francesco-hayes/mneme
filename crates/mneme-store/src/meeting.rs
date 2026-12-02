@@ -14,6 +14,9 @@ pub const NOTES_FILE: &str = "notes.md";
 pub const TRANSCRIPT_FILE: &str = "transcript.md";
 /// File in a meeting folder recording when each note line was typed.
 pub const TIMELINE_FILE: &str = "notes-timeline.jsonl";
+/// File in a meeting folder holding the enhanced notes, once a meeting has
+/// been enhanced. The user's `notes.md` is never changed by enhancement.
+pub const ENHANCED_FILE: &str = "enhanced.md";
 
 // Frontmatter keys, in the order a new meeting gets them.
 pub(crate) const KEY_ID: &str = "id";
@@ -131,6 +134,9 @@ pub struct MeetingSummary {
     /// The meeting's folder: a direct child of the store root, or of a
     /// collection in the root.
     pub folder: PathBuf,
+    /// Whether the folder has an `enhanced.md`, as it was when the meeting
+    /// was read. Its contents are not read for this.
+    pub has_enhanced: bool,
 }
 
 /// One meeting in full, as the meeting view shows it: the summary, the
@@ -175,6 +181,11 @@ impl MeetingSummary {
     /// Path of this meeting's `notes-timeline.jsonl`.
     pub fn timeline_path(&self) -> PathBuf {
         self.folder.join(TIMELINE_FILE)
+    }
+
+    /// Path of this meeting's `enhanced.md`, which may not exist.
+    pub fn enhanced_path(&self) -> PathBuf {
+        self.folder.join(ENHANCED_FILE)
     }
 
     /// The folder name this meeting's title asks for: `YYYY-MM-DD HHMM Title`
@@ -225,7 +236,8 @@ impl MeetingSummary {
     ///
     /// `id`, `date` and `status` are required. A missing `title` falls back
     /// to the default title for the start time, a missing `title_edited` to
-    /// false, and the rest to `None`.
+    /// false, and the rest to `None`. `has_enhanced` is whether `folder` has
+    /// an `enhanced.md` now.
     pub(crate) fn from_notes(doc: &NotesFile, folder: &Path) -> Result<Self, FrontmatterError> {
         let id = required(doc, KEY_ID)?.text;
 
@@ -268,6 +280,7 @@ impl MeetingSummary {
             model: optional(doc, KEY_MODEL)?.map(|scalar| scalar.text),
             language: optional(doc, KEY_LANGUAGE)?.map(|scalar| scalar.text),
             folder: folder.to_owned(),
+            has_enhanced: folder.join(ENHANCED_FILE).is_file(),
         })
     }
 
@@ -311,7 +324,7 @@ pub(crate) fn format_duration(duration_secs: Option<u64>) -> String {
         .unwrap_or_default()
 }
 
-fn format_optional(value: Option<&str>) -> String {
+pub(crate) fn format_optional(value: Option<&str>) -> String {
     match value {
         Some(text) if !text.is_empty() => crate::frontmatter::format_string(text),
         _ => String::new(),
@@ -328,13 +341,13 @@ fn required(doc: &NotesFile, key: &'static str) -> Result<Scalar, FrontmatterErr
 }
 
 /// A key that may be absent, null or empty, all of which read as `None`.
-fn optional(doc: &NotesFile, key: &str) -> Result<Option<Scalar>, FrontmatterError> {
+pub(crate) fn optional(doc: &NotesFile, key: &str) -> Result<Option<Scalar>, FrontmatterError> {
     Ok(doc
         .get(key)?
         .filter(|scalar| !scalar.is_null() && !scalar.text.is_empty()))
 }
 
-fn invalid(key: &str, reason: &str) -> FrontmatterError {
+pub(crate) fn invalid(key: &str, reason: &str) -> FrontmatterError {
     FrontmatterError::InvalidValue {
         key: key.to_owned(),
         reason: reason.to_owned(),
@@ -342,7 +355,7 @@ fn invalid(key: &str, reason: &str) -> FrontmatterError {
 }
 
 /// Booleans as people and YAML 1.1 tools write them.
-fn parse_bool(text: &str) -> Option<bool> {
+pub(crate) fn parse_bool(text: &str) -> Option<bool> {
     match text.to_ascii_lowercase().as_str() {
         "true" | "yes" | "on" => Some(true),
         "false" | "no" | "off" => Some(false),
@@ -505,6 +518,7 @@ mod tests {
             model: Some("large-v3-turbo".to_owned()),
             language: Some("auto".to_owned()),
             folder: PathBuf::from("/root/folder"),
+            has_enhanced: false,
         };
 
         let doc = summary.to_new_notes();

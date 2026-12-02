@@ -9,6 +9,7 @@
 //!     notes.md               frontmatter + the user's notes
 //!     transcript.md          [00:01:23] Them: ...
 //!     notes-timeline.jsonl   {"t":"00:04:12","text":"- ask Ana about the API"}
+//!     enhanced.md            frontmatter + enhanced notes, once enhanced
 //!   2026-10-27 1430 Meeting/    default title kept
 //!   2026-10-27 1430 Meeting 2/  another meeting started in the same minute
 //!   Acme/                       a collection: a folder of meeting folders
@@ -51,11 +52,16 @@
 //! - `notes`: reading and saving the notes body ([`Store::notes`],
 //!   [`Store::save_notes`]) and the note timeline
 //!   ([`Store::save_notes_at`]).
+//! - `enhanced`: `enhanced.md`, the enhanced notes of a meeting: write
+//!   after a run ([`Store::write_enhancement`]) with the title from the
+//!   suggestion, read, save an edit, and [`Store::enhanced_status`], which
+//!   compares [`source_hash`] with the notes and transcript.
 //! - `settings`: [`SettingsStore`], the app's `settings.json`. It is the one
 //!   file here that does not live under the meetings root.
 
 mod append;
 mod collection;
+mod enhanced;
 mod error;
 mod frontmatter;
 mod list;
@@ -69,17 +75,23 @@ mod store;
 mod time;
 mod transcript;
 
+pub use enhanced::{
+    EnhanceSources, EnhancedNotes, EnhancedRun, EnhancedStatus, NotesSourceKind, RanOn,
+    SavedEnhancement, source_hash,
+};
 pub use error::{Error, FrontmatterError, Result};
 pub use list::{ListWarning, MeetingList, SkipReason};
 pub use meeting::{
-    Meeting, MeetingId, MeetingStatus, MeetingSummary, NOTES_FILE, TIMELINE_FILE, TRANSCRIPT_FILE,
+    ENHANCED_FILE, Meeting, MeetingId, MeetingStatus, MeetingSummary, NOTES_FILE, TIMELINE_FILE,
+    TRANSCRIPT_FILE,
 };
 pub use naming::{DEFAULT_FOLDER_TITLE, sanitize_title};
 pub use notes::{SavedNotes, heading_title};
 pub use recovery::{RecoveredMeeting, RecoveryFailure, RecoveryReport};
 pub use safe_write::{is_temp_file_name, safe_write};
 pub use settings::{
-    DEFAULT_LANGUAGE, Patch, SETTINGS_FILE, Settings, SettingsPatch, SettingsStore, SettingsWarning,
+    DEFAULT_LANGUAGE, NotesSource, Patch, SETTINGS_FILE, Settings, SettingsPatch, SettingsStore,
+    SettingsWarning,
 };
 pub use store::{FinishedMeeting, NewMeeting, Store};
 pub use time::{ParseStartTimeError, StartTime};
