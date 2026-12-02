@@ -8,6 +8,7 @@ members = [
     "crates/mneme-pipeline",
     "crates/mneme-enhance",
     "crates/mneme-chat-client",
+    "crates/mneme-llm",
     "src-tauri",
 ]
 
@@ -24,3 +25,13 @@ license = "MIT"
 mneme-core = { path = "crates/mneme-core" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+
+# llama-cpp-sys-2 0.1.161 (the latest release, pulled in by mneme-llm's
+# llama-cpp-2) with one fix to its build script: it found the profile folder
+# as OUT_DIR's third ancestor, which is one level short under the build
+# folder layout Cargo 1.100 always uses, and then panicked hard-linking the
+# llama.cpp dylibs into a `deps` folder that does not exist. The fork is the
+# release's own commit (e7af607) plus that one change to `build.rs`. Drop this
+# entry once a release fixes it upstream. See issues/038-bundled-notes-engine.md.
+[patch.crates-io]
+llama-cpp-sys-2 = { git = "https://github.com/francesco-hayes/llama-cpp-rs", rev = "e8d8ca4af18de5bf5c4159aba2ea9f5227c5746c" }
