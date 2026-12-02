@@ -2230,6 +2230,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mneme-enhance"
+version = "0.2.0-beta.1"
+dependencies = [
+ "mneme-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mneme-pipeline"
 version = "0.2.0-beta.1"
 dependencies = [
