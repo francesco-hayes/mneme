@@ -13,7 +13,7 @@ The draft release the workflow makes on a version bump is signed with the Develo
 - [x] Secrets come only from the six repository secrets, are passed only to the steps that use them and never printed. The `.p12` and `.p8` are written to the runner's temp folder and deleted, and the keychain is deleted, by a step that runs even on failure.
 - [x] With a secret missing, the run fails at its first step and names it. No fallback to ad hoc signing.
 - [x] `docs/release.md`, the workflow's header, README "Install" and `CONTRIBUTING.md` no longer say the GitHub build is unnotarized, and `docs/release.md` has the steps to export the `.p12`, create the API key and add each secret.
-- [x] `actionlint` and `shellcheck` pass; the local-only audit passes without `tauri.github-release.conf.json`.
+- [x] `actionlint` and `shellcheck` pass; the local-only audit passes.
 
 ## Manual checks
 
@@ -29,7 +29,7 @@ In `docs/release.md`, "Manual test list", under 045:
 
 - `.github/workflows/release.yml`: the macOS job now checks the six secrets first, imports the certificate into a temporary keychain (random password, Apple's Developer ID G2 intermediate added if the `.p12` lacks it), builds with `src-tauri/tauri.release.conf.json` (the same overlay as `scripts/release.sh`) with only `APPLE_SIGNING_IDENTITY` in the build's environment, repeats `scripts/release.sh`'s signature checks (steps 3 and 3b), notarizes and staples the app, makes a disk image with `hdiutil` from the stapled app, signs, notarizes and staples it, checks both with `spctl`, and deletes the keychain and key files in an `if: always()` step. Timeout raised from 60 to 90 minutes for the two notarizations.
 - `scripts/notarize.sh`: submits one file with an API key, waits, and fails with the notary log unless Apple says `Accepted`. Used twice by the workflow.
-- `src-tauri/tauri.github-release.conf.json` removed: it only set ad hoc signing and the `dmg` target.
+- `src-tauri/tauri.github-release.conf.json` (ad hoc signing, `dmg` target) is no longer used by anything but is left in place: removing it touches `src-tauri/`, which under `CLAUDE.md` needs a version bump, and this change ships no new version.
 - Docs: `docs/release.md` (status line, "GitHub release", new "Signing secrets", "Limits", "Release", manual test list), README (beta note, "Install", roadmap), `CONTRIBUTING.md`, `docs/known-gaps.md` ("Release").
 
 **Checks (2026-12-03, on this Mac)**
@@ -47,4 +47,5 @@ In `docs/release.md`, "Manual test list", under 045:
 
 **Follow-ups**
 
+- Delete `src-tauri/tauri.github-release.conf.json` in the next pull request that bumps the version anyway.
 - `scripts/release.sh` could use `scripts/notarize.sh` and make the disk image too, so the two paths share one implementation.
