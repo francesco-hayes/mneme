@@ -215,7 +215,7 @@ How Mneme looks and behaves on screen. Settled calls go in the log at the bottom
 - [x] Transcript after a meeting: collapsible side pane beside the notes, closed by default (decided 2026-11-12)
 - [x] Recording indicator: in-window bar plus a menu bar icon that can start and stop (decided 2026-11-12)
 - [x] Global keyboard shortcut: one global start/stop toggle, rebindable in Settings (decided 2026-11-12)
-- [x] Editor rendering: styled raw Markdown for v1; Live Preview-style later (decided 2026-11-12)
+- [x] Editor rendering: styled raw Markdown for v1 (decided 2026-11-12); Live Preview since 2026-12-03
 - [x] Visual identity: system accent and placeholder icon for v1; real identity before the open-source release (decided 2026-11-12)
 - [x] Meeting title: date-time default, editable any time; no prompt (decided 2026-11-12)
 - [x] Default key combination for the global shortcut: none; off until set in Settings (decided 2026-11-12)
@@ -234,6 +234,7 @@ Newest first. Add a row whenever a design call is settled.
 | 2026-11-12 | After a meeting, the transcript lives in a collapsible side pane, closed by default | Notes stay first, but notes can still be checked against the transcript side by side. |
 | 2026-11-12 | Recording indicator is an in-window bar plus a menu bar icon with timer and Start / Stop / Open Mneme | The Mneme window is often behind the call; recording state has to be visible from anywhere. |
 | 2026-11-12 | One global shortcut toggles recording, rebindable in Settings | Fastest way to start when a call begins; rebinding avoids clashes for other users. |
+| 2026-12-03 | Editor shows Live Preview: markers hidden away from the cursor, shown on the lines being edited; bullets, task checkboxes and rules drawn | Reads like Notion while typing plain Markdown; the file on disk is unchanged, and the raw text is always one click away. Replaces the 2026-11-12 styled-raw decision. |
 | 2026-11-12 | Editor shows styled raw Markdown: markers visible but dimmed, headings and bold styled in place | Stock CodeMirror 6 highlighting; the file on disk matches the editor; Live Preview can come later. |
 | 2026-11-12 | v1 uses the system accent color and a placeholder icon; real identity before the open-source release | Feels like a Mac app; no design time spent ahead of the audio work. |
 | 2026-11-12 | Meetings start with a date-time title, editable during or after; never a title prompt | Nothing blocks the start of a recording; rename is safe because the ID lives in frontmatter. |

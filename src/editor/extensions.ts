@@ -15,6 +15,7 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { styleTags } from "@lezer/highlight";
 import type { MarkdownParser } from "@lezer/markdown";
 import { soleLineBreak, withLineBreak } from "./lineBreaks";
+import { livePreview } from "./livePreview";
 import { listMarkTag, notesTheme } from "./theme";
 
 /**
@@ -53,8 +54,8 @@ export interface NotesExtensionsOptions {
 }
 
 /**
- * Markdown as plain text with highlighting, and nothing that rewrites what the
- * user typed.
+ * Markdown drawn as formatted text (live preview, see livePreview.ts), and
+ * nothing that rewrites what the user typed.
  *
  * The language and `markdownKeymap` are used directly instead of through the
  * package's `markdown()` helper: the helper also brings in an HTML parser,
@@ -87,6 +88,7 @@ export function notesExtensions(options: NotesExtensionsOptions): Extension {
     // moves focus out of the editor (built into CodeMirror).
     keymap.of([...standardKeymap, ...historyKeymap, indentWithTab]),
     notesTheme,
+    livePreview(),
     EditorView.contentAttributes.of({ "aria-label": options.label }),
     options.placeholder ? placeholder(options.placeholder) : [],
   ];
