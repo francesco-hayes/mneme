@@ -25,6 +25,8 @@ Run a GGUF model on this Mac with Metal, linked the way issue 037 chose, and let
 
 - [ ] Activity Monitor: memory returns to its level before the enhancement once the engine is dropped.
 
+Part of Francesco's try of the debug build on 2026-12-03 (see issue 042's manual checks): everything seemed to work, but whether this check was among those run was not recorded.
+
 ## Result
 
 Done 2026-12-02 on macOS 27.0.1, Apple M2 Pro, 32 GB, rustc and Cargo 1.100.0. Models used, already on this Mac and never downloaded: `Qwen3.5-4B-Q4_K_M.gguf` from 037 and Whisper `ggml-tiny.en.bin`.

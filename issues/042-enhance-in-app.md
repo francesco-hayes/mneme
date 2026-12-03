@@ -33,6 +33,8 @@ In the built app (`pnpm tauri build --debug`), not the browser preview:
 - [ ] Activity Monitor shows the bundled model's memory freed afterwards.
 - [ ] A signed and notarized release build (PRD 06) opens on this Mac without a Gatekeeper warning about the dylibs.
 
+Francesco tried the combined debug build (feature branch at `6e3dfc2`) on 2026-12-03 and reported that everything seemed to work. Which of the checks above he ran was not recorded, so the boxes stay unticked until they are confirmed one by one. The signed release check needs the Developer ID and was not part of it. He found some design issues, to be handled in a separate pull request.
+
 ## Result
 
 ### Phase A (2026-12-02): the server source, end to end
