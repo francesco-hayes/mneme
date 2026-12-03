@@ -27,3 +27,9 @@ dist/
 
 # Personal learning notes, kept out of the public repo.
 /.learning/
+
+# Work items: kept locally by the maintainer, not published.
+/issues/
+
+# Throwaway prototypes: kept locally, not published.
+/spikes/

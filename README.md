@@ -121,7 +121,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for tests, linting, the project layout, t
 - **Enhanced notes:** turn your rough notes and the transcript into clean notes with decisions and action items, with a model on your Mac by default or a server you choose. See [PRD 07](prds/07-enhanced-notes.md).
 - **Search** across titles, notes and transcripts.
 
-The full scope, including what's deliberately left out, is in [mneme-scope.md](mneme-scope.md). Requirements are in [prds/](prds/README.md), and work items with their status are in [issues/](issues/README.md).
+The full scope, including what's deliberately left out, is in [mneme-scope.md](mneme-scope.md). Requirements are in [prds/](prds/README.md).
 
 ## Contributing
 

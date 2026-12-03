@@ -34,7 +34,7 @@ mneme/
     mneme-pipeline/          live session (PRD 03)
   src-tauri/                 Tauri app: commands, tray, shortcut (PRD 06)
   src/                       React + TypeScript UI (PRD 05)
-  prds/  issues/  mneme-scope.md
+  prds/  mneme-scope.md
 ```
 
 ### Shared types (`mneme-core`)

@@ -1,6 +1,6 @@
 # Mneme: codebase walkthrough
 
-Written 2026-11-12, at the end of the first build session. It explains how the code is laid out, how a meeting flows through it, and why each decision was made and by whom. Status of each issue is in [issues/README.md](../issues/README.md); what is weak or untested is in [known-gaps.md](known-gaps.md).
+Written 2026-11-12, at the end of the first build session. It explains how the code is laid out, how a meeting flows through it, and why each decision was made and by whom. What is weak or untested is in [known-gaps.md](known-gaps.md).
 
 ## What exists
 
@@ -12,7 +12,6 @@ A macOS desktop app (Tauri 2: Rust backend, React frontend) that records the mic
 mneme/
   mneme-scope.md        the scope doc and both decision logs (source of truth)
   prds/                 one PRD per build area
-  issues/               one file per issue: scope, criteria, result, known gaps
   docs/                 this file, known-gaps.md, release.md
   scripts/              dev signing, release signing, local-only audit
   crates/

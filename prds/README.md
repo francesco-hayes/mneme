@@ -1,6 +1,6 @@
 # Mneme PRDs
 
-One PRD per build area. Source of truth for scope is [mneme-scope.md](../mneme-scope.md); these PRDs turn each section of it into requirements, and [issues/](../issues/README.md) breaks each PRD into work items.
+One PRD per build area. Source of truth for scope is [mneme-scope.md](../mneme-scope.md); these PRDs turn each section of it into requirements.
 
 | PRD | Area | Scope doc source | Issues |
 | --- | --- | --- | --- |

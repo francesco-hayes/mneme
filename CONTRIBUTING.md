@@ -8,7 +8,7 @@ Thanks for your interest in Mneme. This guide covers how to build it, run the ch
 - **Features:** open an issue to discuss it before writing code. Mneme keeps a deliberately small surface; [mneme-scope.md](mneme-scope.md) lists what is in scope and what is left out on purpose.
 - **Pull requests:** keep them focused on one change, and make sure the [checks](#checks) pass.
 
-Planning lives in the repository: [prds/](prds/README.md) holds the requirements for each area and [issues/](issues/README.md) the work items and their status. [docs/walkthrough.md](docs/walkthrough.md) explains how a meeting flows through the code.
+Planning lives in the repository: [prds/](prds/README.md) holds the requirements for each area. [docs/walkthrough.md](docs/walkthrough.md) explains how a meeting flows through the code.
 
 ## Local-only rules
 
@@ -82,7 +82,7 @@ src/                  React and TypeScript UI
   lib/api/            the only way the UI talks to the backend
 scripts/              dev signing, release, version bump, local-only audit
 docs/                 walkthrough, release process, known gaps
-prds/  issues/  mneme-scope.md
+prds/  mneme-scope.md
 ```
 
 Each crate builds and tests alone with `cargo build -p <crate>` and `cargo test -p <crate>`. The area crates depend on `mneme-core` and not on each other.
