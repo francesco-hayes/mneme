@@ -145,6 +145,26 @@ pub trait Host: Send + Sync + 'static {
     fn update_status(&self, status: &dto::UpdateStatus);
     /// Opens a web page in the default browser.
     fn open_web_page(&self, url: &str) -> Result<()>;
+    /// The running `.app` bundle, or `None` when Mneme is not running from
+    /// one (`tauri dev`). Only an app can update itself (issue 047).
+    fn app_bundle(&self) -> Option<PathBuf>;
+    /// Downloads `version`'s update archive (issue 047) and checks that it
+    /// carries Mneme's update signature for that version, keeping it for
+    /// [`install_update`](Host::install_update). Blocks for the whole
+    /// download. `progress` gets the bytes so far and the total, once known.
+    /// Called only after the user pressed Install.
+    fn download_update(
+        &self,
+        version: &str,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<()>;
+    /// Replaces the app on disk with the downloaded `version`, checking its
+    /// signature again. The running app carries on until it restarts; on
+    /// failure the app on disk is left as it was.
+    fn install_update(&self, version: &str) -> Result<()>;
+    /// Quits as Quit Mneme does (so [`AppCore::shutdown`] runs) and opens
+    /// the app again.
+    fn restart(&self);
     /// The version running.
     fn app_version(&self) -> String {
         APP_VERSION.to_owned()
@@ -309,6 +329,9 @@ pub struct AppCore {
     updates: Mutex<updates::Updates>,
     /// Wakes the update check thread: the setting was turned on, or quit.
     updates_changed: Condvar,
+    /// Restart now is replacing the app (issue 047): no start or
+    /// enhancement may begin.
+    updating: AtomicBool,
     /// The core itself, for the threads it starts from `&self`.
     me: Weak<AppCore>,
 }
@@ -376,8 +399,21 @@ impl AppCore {
             enhance_changed: Condvar::new(),
             updates: Mutex::default(),
             updates_changed: Condvar::new(),
+            updating: AtomicBool::new(false),
             me: me.clone(),
         }))
+    }
+
+    /// Refuses a start or an enhancement while Mneme quits or replaces
+    /// itself with a new version.
+    fn refuse_new_work(&self) -> Result<()> {
+        if self.quitting.load(Ordering::SeqCst) {
+            return Err(QUITTING.to_owned());
+        }
+        if self.updating.load(Ordering::SeqCst) {
+            return Err(updates::UPDATING.to_owned());
+        }
+        Ok(())
     }
 
     fn store(&self) -> Arc<Store> {
@@ -633,9 +669,7 @@ impl AppCore {
     pub fn start_meeting_in(self: &Arc<Self>, collection: Option<&str>) -> Result<dto::Meeting> {
         let (model_id, model_path) = {
             let mut recording = self.recording();
-            if self.quitting.load(Ordering::SeqCst) {
-                return Err(QUITTING.to_owned());
-            }
+            self.refuse_new_work()?;
             if !matches!(*recording, Recording::Idle) {
                 return Err(ALREADY_RECORDING.to_owned());
             }

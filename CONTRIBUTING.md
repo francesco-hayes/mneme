@@ -14,8 +14,8 @@ Planning lives in the repository: [prds/](prds/README.md) holds the requirements
 
 Every change must keep these. They are what Mneme is.
 
-- No analytics, crash reporting or updater plugin. The update check only tells; it never downloads or installs.
-- Nothing leaves the machine unless you point Mneme at a server. Exactly three crates may open a network connection, each only through `ureq`: the model downloader in `mneme-transcribe`; the notes server client in `mneme-chat-client`, which connects only to a server you saved in Settings; and the update check in `mneme-update-check`, which asks GitHub only when the user turned it on or pressed Check now (issue 046). With no server saved and the update check off, the app works with Wi-Fi off.
+- No analytics or crash reporting. The one updater is Tauri's updater plugin, called from Rust only: it downloads a version only when the user presses Install, installs it only with Mneme's update signature, and only at Restart now (issue 047).
+- Nothing leaves the machine unless you point Mneme at a server. Exactly three crates may open a network connection, each only through `ureq`: the model downloader in `mneme-transcribe`; the notes server client in `mneme-chat-client`, which connects only to a server you saved in Settings; and the update check in `mneme-update-check`, which asks GitHub only when the user turned it on or pressed Check now (issue 046). The updater plugin may too, through its own client, only after Install (issue 047). With no server saved and the update check off, the app works with Wi-Fi off.
 - The webview's content security policy allows the app's own files and its channel to the Rust side, and nothing remote. A test in `src-tauri` fails if a remote source is added.
 
 `scripts/audit-local-only.sh` checks all three against the dependency tree and the Tauri configuration; [docs/release.md](docs/release.md#local-only-audit) says what it covers and what it cannot see.
@@ -64,7 +64,7 @@ pnpm format         # apply Prettier
 cargo test --workspace
 cargo test -p mneme-core    # one crate; the app crate is `mneme`
 
-scripts/audit-local-only.sh # fails if network code appears outside the downloader, the notes server client and the update check
+scripts/audit-local-only.sh # fails if network code appears outside the downloader, the notes server client, the update check and the updater
 ```
 
 ## Project layout

@@ -27,7 +27,15 @@
 # disk image, so both open without a Gatekeeper warning, also offline. This is
 # the same as scripts/release.sh, the hand-made path, plus the disk image.
 #
-# It needs six repository secrets (docs/release.md, "Signing secrets"):
+# The release also carries the app's update (issue 047): the stapled app
+# packed as Mneme-<version>-macos-arm64.app.tar.gz, its signature with
+# Mneme's update key (.sig), and latest.json, which the app's updater reads
+# when the user presses Install. The archive is made here, after
+# notarization, so the app it holds is stapled; Tauri's build does not make
+# it (createUpdaterArtifacts is off). The signature is checked against the
+# public key in tauri.conf.json before anything is attached.
+#
+# It needs eight repository secrets (docs/release.md, "Signing secrets"):
 #   APPLE_CERT_P12_BASE64    the Developer ID Application certificate and its
 #                            private key, exported as .p12, base64-encoded
 #   APPLE_CERT_PASSWORD      the password the .p12 was exported with
@@ -35,6 +43,9 @@
 #   APPLE_API_KEY_P8_BASE64  an App Store Connect API key (.p8), base64-encoded
 #   APPLE_API_KEY_ID         that key's ID
 #   APPLE_API_ISSUER         the issuer ID of the team's API keys
+#   TAURI_SIGNING_PRIVATE_KEY           Mneme's update key, from
+#                                       `pnpm tauri signer generate`
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
 # Without any of them the job stops at its first step and names the missing
 # ones. There is no fallback to an unsigned or ad hoc signed build.
 #
@@ -140,10 +151,13 @@ jobs:
           APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           missing=()
           for name in APPLE_CERT_P12_BASE64 APPLE_CERT_PASSWORD APPLE_SIGNING_IDENTITY \
-            APPLE_API_KEY_P8_BASE64 APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            APPLE_API_KEY_P8_BASE64 APPLE_API_KEY_ID APPLE_API_ISSUER \
+            TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
             [ -n "${!name}" ] || missing+=("$name")
           done
           if [ "${#missing[@]}" -gt 0 ]; then
@@ -158,7 +172,7 @@ jobs:
               exit 1
               ;;
           esac
-          echo "All six signing secrets are set."
+          echo "All eight signing secrets are set."
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -375,6 +389,36 @@ jobs:
             exit 1
           fi
 
+      # The update the app installs from inside itself (issue 047): the
+      # stapled app, packed as Tauri's updater unpacks it (Mneme.app at the
+      # top, no macOS metadata files), signed with Mneme's update key for this
+      # version, and latest.json naming it. The key comes in through the
+      # environment only and is never written to a file.
+      - name: Make and sign the update archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          archive="Mneme-$VERSION-macos-arm64.app.tar.gz"
+          COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "dist-release/$archive" \
+            -C "$(dirname "$APP")" "$(basename "$APP")"
+          pnpm tauri signer sign --app-version "$VERSION" "dist-release/$archive"
+          test -s "dist-release/$archive.sig"
+
+          # The same check the app makes before it installs the archive.
+          cargo run --locked --quiet -p mneme-update-check --example verify-update -- \
+            "dist-release/$archive" "dist-release/$archive.sig" src-tauri/tauri.conf.json "$VERSION"
+
+          jq -n \
+            --arg version "$VERSION" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$archive" \
+            --rawfile signature "dist-release/$archive.sig" \
+            '{version: $version, pub_date: $date,
+              platforms: {"darwin-aarch64": {url: $url, signature: ($signature | rtrimstr("\n"))}}}' \
+            > dist-release/latest.json
+          cat dist-release/latest.json
+
       # Runs even when a step above failed or the run was cancelled.
       - name: Delete the keychain and the key files
         if: always()
@@ -388,7 +432,7 @@ jobs:
         run: |
           ditto -c -k --keepParent "$APP" "dist-release/Mneme-$VERSION-macos-arm64.zip"
           cd dist-release
-          shasum -a 256 -- *.dmg *.zip > SHA256SUMS.txt
+          shasum -a 256 -- *.dmg *.zip *.app.tar.gz *.app.tar.gz.sig latest.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Attach to the release

@@ -21,6 +21,9 @@ tauri = { version = "2.12.5", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "2.4.1"
 # The contract types the commands return.
 serde = { workspace = true }
+# Needed by the code `tauri::generate_context!` writes once tauri.conf.json
+# has plugin config (the updater's, issue 047).
+serde_json = { workspace = true }
 # The area crates the commands connect to the window.
 mneme-core = { workspace = true }
 mneme-audio = { path = "../crates/mneme-audio" }
@@ -36,6 +39,16 @@ mneme-chat-client = { path = "../crates/mneme-chat-client" }
 # Asks GitHub whether a newer Mneme is out, only when the user turned the
 # check on or pressed Check now (issue 046). It never downloads or installs.
 mneme-update-check = { path = "../crates/mneme-update-check" }
+# Installs a new version from inside the app (issue 047), only when the user
+# presses Install: downloads the version Mneme's own check picked, checks its
+# minisign signature against Mneme's update key, swaps the app and lets it
+# restart. Called from Rust only: no webview permission. No `system-proxy`
+# (no proxy is used) and no `zip` (only Windows needs it). Its HTTP client is
+# reqwest; scripts/audit-local-only.sh allows it here and nowhere else.
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls"] }
+# The downloaded update must be for the version asked for. Already in the
+# tree through Tauri and mneme-update-check.
+semver = "1.0.28"
 # The bundled notes engine (issue 038): llama.cpp on Metal, as six dylibs
 # the app ships in Contents/Frameworks (see build.rs and tauri.conf.json).
 mneme-llm = { path = "../crates/mneme-llm" }
@@ -59,3 +72,8 @@ rfd = { version = "=0.18.0", default-features = false }
 serde_json = { workspace = true }
 # Temp folders for the app data dir, Documents and the models.
 tempfile = "3.27.0"
+# A mock app to test the updater plugin with Mneme's settings (issue 047).
+tauri = { version = "2.12.5", features = ["tray-icon", "test"] }
+# Reads the update public key in tauri.conf.json in a test. Already in the
+# tree through ureq and the updater plugin.
+base64 = "0.23.1"

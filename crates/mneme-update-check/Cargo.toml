@@ -19,3 +19,10 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 semver = "1.0.28"
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+# For examples/verify-update.rs, which the release workflow runs on the update
+# archive (issue 047): the same signature check and versions the app's
+# updater uses. Not part of the app.
+minisign-verify = "0.3.0"
+base64 = "0.23.1"

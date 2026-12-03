@@ -342,6 +342,24 @@ pub struct UpdateInfo {
     pub published_at: String,
     /// The user chose to skip this version (`skippedVersion`).
     pub skipped: bool,
+    /// Its release can be installed from inside the app (issue 047): it has
+    /// a `latest.json`. Releases before 047 are downloaded from their page.
+    pub installable: bool,
+}
+
+/// Installing a new version from inside the app (issue 047).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInstall {
+    pub version: String,
+    /// `downloading`, `ready` (downloaded and checked: Restart now installs
+    /// it) or `failed`.
+    pub state: &'static str,
+    pub received_bytes: u64,
+    /// `None` until the size is known.
+    pub total_bytes: Option<u64>,
+    /// Why it failed, one sentence. Only with `failed`.
+    pub error: Option<String>,
 }
 
 /// What the last check found, as `getUpdateStatus` and `checkForUpdates`
@@ -359,6 +377,11 @@ pub struct UpdateStatus {
     /// The newest newer version, with betas only if the settings ask for
     /// them. A skipped version is in here too, marked `skipped`.
     pub update: Option<UpdateInfo>,
+    /// An install under way, ready or failed, or `None`.
+    pub install: Option<UpdateInstall>,
+    /// Why this copy of Mneme cannot update itself where it is (running from
+    /// the disk image, for example), or `None` when it can.
+    pub install_blocked: Option<String>,
 }
 
 /// The `enhance-text` event: the whole text of the current pass so far.

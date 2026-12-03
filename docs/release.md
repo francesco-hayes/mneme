@@ -1,8 +1,8 @@
 # Building, signing and releasing Mneme
 
-**Notarized releases work by hand, and the GitHub workflow is set up for them.** On 2026-12-03 `scripts/release.sh` made the first one (0.2.0-beta.1), signed with the Alowh LLC Developer ID: Apple accepted it, the ticket was stapled, and Gatekeeper reported "Notarized Developer ID" on the build Mac. Not yet checked: opening that zip on a second Mac. The [GitHub release](#github-release) workflow now signs with the same Developer ID and notarizes the app and the disk image, but it has not run yet: it needs the six [signing secrets](#signing-secrets), and until they are added a new version on `main` fails at the workflow's first step. Releases on GitHub before 0.2.0 were built ad hoc signed and are not notarized; 0.2.0 is to be the first one the workflow notarizes. The dev-signing script has not been run.
+**Notarized releases work by hand, and the GitHub workflow is set up for them.** On 2026-12-03 `scripts/release.sh` made the first one (0.2.0-beta.1), signed with the Alowh LLC Developer ID: Apple accepted it, the ticket was stapled, and Gatekeeper reported "Notarized Developer ID" on the build Mac. Not yet checked: opening that zip on a second Mac. The [GitHub release](#github-release) workflow now signs with the same Developer ID and notarizes the app and the disk image, but it has not run yet: it needs the [signing secrets](#signing-secrets), and until they are added a new version on `main` fails at the workflow's first step. Releases on GitHub before 0.2.0 were built ad hoc signed and are not notarized; 0.2.0 is to be the first one the workflow notarizes. The dev-signing script has not been run.
 
-Contents: [Build](#build) · [Dev signing](#dev-signing) · [GitHub release](#github-release) · [Signing secrets](#signing-secrets) · [Release](#release) · [Local-only audit](#local-only-audit) · [Wi-Fi-off test](#wi-fi-off-test) · [Before a release](#before-a-release) · [Manual test list](#manual-test-list)
+Contents: [Build](#build) · [Dev signing](#dev-signing) · [GitHub release](#github-release) · [Signing secrets](#signing-secrets) · [Update signing key](#update-signing-key) · [Release](#release) · [Local-only audit](#local-only-audit) · [Wi-Fi-off test](#wi-fi-off-test) · [Before a release](#before-a-release) · [Manual test list](#manual-test-list)
 
 ## Build
 
@@ -73,7 +73,7 @@ codesign -d -r- target/debug/bundle/macos/Mneme.app            # requirement nam
 
 ## GitHub release
 
-A new version on `main` builds the Mac app, signs it with the Developer ID, has Apple notarize it, and puts it in a draft release on GitHub. You write the notes and publish the draft, so the release is never public without its download. There is no tag to make by hand. The workflow is `.github/workflows/release.yml`. It needs the six [signing secrets](#signing-secrets), added once.
+A new version on `main` builds the Mac app, signs it with the Developer ID, has Apple notarize it, and puts it in a draft release on GitHub. You write the notes and publish the draft, so the release is never public without its download. There is no tag to make by hand. The workflow is `.github/workflows/release.yml`. It needs the eight [signing secrets](#signing-secrets), added once.
 
 ![Releasing a new version: set the version, push to main, GitHub checks it is new, builds the app, makes a draft release, you publish it](release-flow.svg)
 
@@ -82,9 +82,11 @@ A new version on `main` builds the Mac app, signs it with the Developer ID, has 
 1. Set the new version: `pnpm bump 0.2.0`. It writes the version to `Cargo.toml` (`[workspace.package]`), `package.json` and the workspace crates in `Cargo.lock`.
 2. Commit and push to `main`, or merge a pull request into it.
 3. The Release workflow starts (Actions tab). Its first job checks whether `v0.2.0` is already tagged or released. If it is, the run stops there in a few seconds, which is what happens on every push that does not change the version.
-4. For a new version it builds and signs the app (about 6 minutes), has Apple notarize the app and then the disk image (usually a few minutes each, sometimes longer when Apple's queue is busy), then tags the commit `v0.2.0` and creates a draft release named "Mneme 0.2.0" with three files:
+4. For a new version it builds and signs the app (about 6 minutes), has Apple notarize the app and then the disk image (usually a few minutes each, sometimes longer when Apple's queue is busy), then tags the commit `v0.2.0` and creates a draft release named "Mneme 0.2.0" with these files:
    - `Mneme-<version>-macos-arm64.dmg`, the download for most people, notarized and stapled, holding the stapled app
    - `Mneme-<version>-macos-arm64.zip`, the same stapled app zipped
+   - `Mneme-<version>-macos-arm64.app.tar.gz` and its `.sig`: the same stapled app, signed with Mneme's [update key](#update-signing-key), for Install inside the app (issue 047)
+   - `latest.json`, which tells the app's updater the version, that archive's address and its signature
    - `SHA256SUMS.txt`
 
 5. On the Releases page, edit the draft: replace the placeholder text with the release notes, check the files are there, and publish.
@@ -107,15 +109,16 @@ The tag is created by the workflow before the draft, so publishing the draft doe
 
 On a GitHub-hosted Apple Silicon Mac (`macos-15`), after a quick check on Linux that the version is new:
 
-1. Stops at once, naming them, if any of the six signing secrets is missing or the identity is not a Developer ID Application certificate. There is no fallback to an ad hoc build.
+1. Stops at once, naming them, if any of the eight signing secrets is missing or the identity is not a Developer ID Application certificate. There is no fallback to an ad hoc build.
 2. Installs Node 24, pnpm (the version in `package.json`) and stable Rust, checks the version again, and runs the [local-only audit](#local-only-audit).
 3. Imports the certificate into a temporary keychain with a random password, adds Apple's Developer ID intermediate certificate if the `.p12` lacks it, and deletes the `.p12` file.
 4. Builds with `pnpm tauri build --config src-tauri/tauri.release.conf.json`, the same overlay as `scripts/release.sh`. Tauri signs the app and llama.cpp's six dylibs with the identity, with the hardened runtime and `src-tauri/Entitlements.plist`. Only the identity's name reaches this step, so Tauri does not notarize on its own.
 5. Checks the signatures as `scripts/release.sh` does: valid, Developer ID Application, hardened runtime, the six dylibs signed by the app's team and no other dylib beside them. Then runs `scripts/check-bundle-links.sh`: the app and the six dylibs may link only each other and macOS's own libraries. A library from the runner, such as Homebrew's OpenSSL, is missing on most Macs and stops the app at launch; 0.2.1 shipped that way.
 6. Zips the app and sends it to Apple with `scripts/notarize.sh` (`xcrun notarytool submit --wait` with the App Store Connect API key). Anything but `Accepted` prints the notary log and stops the run. It staples the ticket to the app and requires Gatekeeper (`spctl --assess`) to report `source=Notarized Developer ID`. If Gatekeeper's assessments are off on the runner, it turns them on first, so this check means something.
 7. Makes the disk image with `hdiutil`: the stapled app and a link to Applications. Signs it with the identity, notarizes and staples it the same way, and requires Gatekeeper to report it as `Notarized Developer ID` too.
-8. Deletes the temporary keychain and the key files. This step runs even when an earlier one fails or the run is cancelled.
-9. Zips the stapled app, writes `SHA256SUMS.txt`, creates the tag and the draft release, or adds the files to the existing release for the tag, with `gh release`.
+8. Packs the stapled app as `Mneme-<version>-macos-arm64.app.tar.gz` (`Mneme.app` at the top, no macOS metadata files), signs it with the update key for this version (`pnpm tauri signer sign --app-version`), checks the signature against the public key in `tauri.conf.json` with the same library and version check the app uses (`cargo run -p mneme-update-check --example verify-update`), and writes `latest.json`. Tauri's build does not make this archive (`createUpdaterArtifacts` is off), because it would hold the app before notarization. The key is only ever in the environment of this one step.
+9. Deletes the temporary keychain and the key files. This step runs even when an earlier one fails or the run is cancelled.
+10. Zips the stapled app, writes `SHA256SUMS.txt`, creates the tag and the draft release, or adds the files to the existing release for the tag, with `gh release`.
 
 The actions it uses are pinned to commit hashes. Each secret is passed only to the steps that need it, never printed, and GitHub masks it in the log as well.
 
@@ -125,16 +128,18 @@ Notarization sends the app to Apple, from the runner, at release time. The shipp
 
 ### Signing secrets
 
-Do this once, and again when the certificate or the API key is replaced. Six repository secrets, all needed:
+Do this once, and again when the certificate or the API key is replaced. Eight repository secrets, all needed; the last two are the [update signing key](#update-signing-key):
 
-| Secret                    | What it is                                                                                |
-| ------------------------- | ----------------------------------------------------------------------------------------- |
-| `APPLE_CERT_P12_BASE64`   | the Developer ID Application certificate with its private key, exported as `.p12`, base64 |
-| `APPLE_CERT_PASSWORD`     | the password the `.p12` was exported with                                                 |
-| `APPLE_SIGNING_IDENTITY`  | the certificate's name, `Developer ID Application: <name> (<team ID>)`                    |
-| `APPLE_API_KEY_P8_BASE64` | an App Store Connect API key (`.p8` file), base64                                         |
-| `APPLE_API_KEY_ID`        | that key's ID                                                                             |
-| `APPLE_API_ISSUER`        | the issuer ID shown above the team keys in App Store Connect                              |
+| Secret                               | What it is                                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `APPLE_CERT_P12_BASE64`              | the Developer ID Application certificate with its private key, exported as `.p12`, base64 |
+| `APPLE_CERT_PASSWORD`                | the password the `.p12` was exported with                                                 |
+| `APPLE_SIGNING_IDENTITY`             | the certificate's name, `Developer ID Application: <name> (<team ID>)`                    |
+| `APPLE_API_KEY_P8_BASE64`            | an App Store Connect API key (`.p8` file), base64                                         |
+| `APPLE_API_KEY_ID`                   | that key's ID                                                                             |
+| `APPLE_API_ISSUER`                   | the issuer ID shown above the team keys in App Store Connect                              |
+| `TAURI_SIGNING_PRIVATE_KEY`          | Mneme's update key, the private key file from `pnpm tauri signer generate`                |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | the password it was made with                                                             |
 
 **1. Export the certificate.** On the Mac that already signs releases (the certificate is in its login keychain):
 
@@ -158,7 +163,7 @@ gh secret set APPLE_SIGNING_IDENTITY     # prompts; paste "Developer ID Applicat
 base64 -i ~/Downloads/AuthKey_<key ID>.p8 | gh secret set APPLE_API_KEY_P8_BASE64
 gh secret set APPLE_API_KEY_ID           # prompts; paste the key ID
 gh secret set APPLE_API_ISSUER           # prompts; paste the issuer ID
-gh secret list                           # the six names, no values
+gh secret list                           # the six names so far, no values
 ```
 
 Or on github.com: the repository's **Settings → Secrets and variables → Actions → New repository secret**, once per name, pasting the output of `base64 -i <file>` for the two files.
@@ -168,6 +173,31 @@ Or on github.com: the repository's **Settings → Secrets and variables → Acti
 The next version pushed to `main` then builds a notarized release. If a version landed before the secrets were there, its run failed at the first step: re-run it.
 
 Repository secrets reach workflows that run on a push to this repository or by hand. They are not given to pull requests from forks, and this workflow does not run on pull requests.
+
+### Update signing key
+
+Install inside the app (issue 047) puts a new version in place only if its archive is signed with Mneme's update key, for that version. The public half is in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`); it is not secret. The private half signs each release in the workflow. Until the public key is in the config, the test `the_app_trusts_a_real_update_key_and_not_the_test_key` fails, and so does the workflow's signature check.
+
+Make it once, on your Mac, outside the repository:
+
+```sh
+pnpm tauri signer generate -w ~/.tauri/mneme-update.key
+```
+
+It asks for a password; choose a strong one. It writes `~/.tauri/mneme-update.key` (private) and `~/.tauri/mneme-update.key.pub` (public). Then:
+
+```sh
+cat ~/.tauri/mneme-update.key.pub   # paste this one line into plugins.updater.pubkey in src-tauri/tauri.conf.json
+gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/mneme-update.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD   # prompts; paste the password
+```
+
+Keep a copy of the private key and its password somewhere safe, such as a password manager.
+
+- **If the key is lost**, releases can no longer be signed with it, and copies already installed will refuse anything signed with a new one. Make a new key, put its public half in the config, and publish a release; people install that one by hand from its page (Download), once. In-app updates work again from then on.
+- **If the key leaks**, someone who could also put files on a Mneme release could get a version installed. Make a new key the same way and ship it in a release at once. Copies still on the old key keep trusting it until they update, so also delete the old key's secrets.
+
+Releases made by hand with `scripts/release.sh` have no update archive or `latest.json`. The app offers them with Download, not Install.
 
 ### Limits
 
@@ -229,12 +259,12 @@ Notarization uploads the app to Apple. It is the one step in this project that s
 scripts/audit-local-only.sh
 ```
 
-The rule: nothing leaves the machine unless you point Mneme at a server. Exactly three workspace crates may open a network connection: the model downloader in `mneme-transcribe`, the notes server client in `mneme-chat-client` (PRD 07) and the opt-in update check in `mneme-update-check` (issue 046), each only through `ureq`. The audit is read-only and runs offline. It exits 0 when everything passes and 1 on any violation. It checks:
+The rule: nothing leaves the machine unless you point Mneme at a server. Exactly three workspace crates may open a network connection: the model downloader in `mneme-transcribe`, the notes server client in `mneme-chat-client` (PRD 07) and the opt-in update check in `mneme-update-check` (issue 046), each only through `ureq`. One plugin may too: `tauri-plugin-updater`, which downloads a new version only when the user presses Install (issue 047), through its own HTTP client, `reqwest`. The audit is read-only and runs offline. It exits 0 when everything passes and 1 on any violation. It checks:
 
-1. **Dependencies outside the three network crates.** No crate on its denylist of network-capable crates (HTTP clients and servers, TLS stacks, WebSocket, QUIC, DNS, raw sockets, and `tokio` or `mio` with the `net` feature) may be reachable from any workspace crate without passing through `mneme-transcribe`, `mneme-chat-client` or `mneme-update-check`. A fourth crate that depends on `ureq` fails here.
+1. **Dependencies outside the three network crates and the updater.** No crate on its denylist of network-capable crates (HTTP clients and servers, TLS stacks, WebSocket, QUIC, DNS, raw sockets, and `tokio` or `mio` with the `net` feature) may be reachable from any workspace crate without passing through `mneme-transcribe`, `mneme-chat-client`, `mneme-update-check` or `tauri-plugin-updater`. A fourth crate that depends on `ureq` fails here. The updater's client needs `tokio`'s and `mio`'s `net` feature, which Cargo then turns on for the whole app, and `tokio`'s `net` brings in `socket2`. These pass only after the audit has traced what turns them on (`cargo tree -e features -i`) back to packages that only the updater brings in (`reqwest`, `hyper-util`); anything else that turns one on fails. Tried on 2026-12-03 by adding `tokio` with `net` to `mneme-store`: it fails on `tokio`, `mio` and `socket2`.
 2. **Dependencies inside the three network crates.** Within each of them, such crates may only be reached through `ureq`, the one allowed HTTP client.
-3. **Plugins.** No updater, analytics or crash-reporting crate in the dependency tree, and no such package in `package.json`. The update check is not an updater: it reads GitHub's releases list and never downloads the app.
-4. **Tauri configuration.** The content security policy exists, has a `default-src`, and names no remote source (`http://ipc.localhost` and `ipc:` are Tauri's in-process channel and are allowed). No updater config, no window or frontend loaded from a URL. Each overlay file is checked merged over the main config. Capabilities grant nothing to remote URLs and no network, shell or updater permission.
+3. **Plugins.** No updater other than `tauri-plugin-updater`, and no analytics or crash-reporting crate, in the dependency tree; no such package in `package.json` (so not the updater's JavaScript API either).
+4. **Tauri configuration.** The content security policy exists, has a `default-src`, and names no remote source (`http://ipc.localhost` and `ipc:` are Tauri's in-process channel and are allowed). No plugin config but the updater's, which must have a public key and `requireSignedVersion` on, name no endpoint (the version comes from Mneme's own check) and turn on no `dangerous…` option or `allowDowngrades`. `createUpdaterArtifacts` stays off. No window or frontend loaded from a URL. Each overlay file is checked merged over the main config. Capabilities grant nothing to remote URLs and no network, shell or updater permission.
 5. **Our own sources.** No socket type from the standard library (`std::net`, `TcpStream` and so on) is named in workspace code outside `crates/mneme-transcribe/src/models`, `crates/mneme-chat-client/src` and `crates/mneme-update-check/src`. (Each holds a test server on `127.0.0.1` used only by its tests.)
 
 `scripts/audit-local-only.sh --list` prints the denylist. To see the check fail, name a crate that is present as if it were a network crate:
@@ -246,6 +276,8 @@ scripts/audit-local-only.sh --deny hound    # fails: hound is used outside the n
 State on 2026-12-02 (issue 039): it passes. The network-capable crates in the tree are `ureq`, `ureq-proto`, `rustls`, `rustls-webpki` and `webpki-roots`, all behind `mneme-transcribe` or `mneme-chat-client` and `ureq`. `mneme-chat-client` also brings `security-framework` for the Keychain (not on the denylist; it is not used for connections). Tauri brings `http` and `url` (types only, not on the denylist) and `tokio` without `net`. Adding `ureq` to a third crate (tried with `mneme-store`, then reverted) fails check 1, and naming `std::net::TcpStream` in its sources fails check 5.
 
 State on 2026-12-03 (issue 046): it passes with `mneme-update-check` as the third network crate, on the same `ureq` and TLS crates.
+
+State on 2026-12-03 (issue 047): it passes with `tauri-plugin-updater`. Its stack is `reqwest`, `hyper`, `hyper-util`, `hyper-rustls`, `tokio-rustls`, `rustls-platform-verifier` and `rustls`; `tokio` and `mio` have `net`, turned on only by `reqwest` and `hyper-util`. An overlay with `endpoints`, `requireSignedVersion: false`, a `dangerous…` option or another plugin's config fails check 4.
 
 What it cannot see:
 
@@ -269,7 +301,7 @@ Do this with a built app (`pnpm tauri build`), not the dev server.
 
 Run it with no notes server saved in Settings: then nothing leaves the machine. A saved server is reached only when notes are enhanced or Settings' Test button is pressed.
 
-Optional, with the network on: while a meeting records, `lsof -nP -i -a -p "$(pgrep -i -x mneme)"` should print nothing. It should list a connection only while a model is downloading, notes are being sent to a server you saved, or an update check you turned on or asked for is running (to `api.github.com`, a few seconds).
+Optional, with the network on: while a meeting records, `lsof -nP -i -a -p "$(pgrep -i -x mneme)"` should print nothing. It should list a connection only while a model is downloading, notes are being sent to a server you saved, an update check you turned on or asked for is running (to `api.github.com`, a few seconds), or a version you pressed Install for is downloading (to `github.com` and GitHub's download host).
 
 ## Before a release
 
@@ -373,7 +405,7 @@ Issues with no manual checks: 001, 005, 006, 007, 010 to 020, 026.
 
 045 Notarized GitHub release
 
-- [ ] After adding the [signing secrets](#signing-secrets), push a new version: the run passes every step and the draft holds the three files.
+- [ ] After adding the [signing secrets](#signing-secrets), push a new version: the run passes every step and the draft holds the `.dmg`, the `.zip` and `SHA256SUMS.txt` (and, from 047 on, the update archive, its `.sig` and `latest.json`).
 - [ ] On another Apple Silicon Mac, download the `.dmg` in a browser, open it, drag Mneme to Applications and open it: no Gatekeeper warning. Do the same with the `.zip`, once with Wi-Fi off.
 - [ ] Remove one secret (or run on a fork without them): the run fails at its first step and names the missing secret.
 
@@ -382,3 +414,13 @@ Issues with no manual checks: 001, 005, 006, 007, 010 to 020, 026.
 - [ ] In a built app with the automatic check on, a newer published release shows the notice within a minute of launch; Download opens its page in the browser.
 - [ ] With Wi-Fi off, Check now in Settings says GitHub could not be reached, and nothing else changes.
 - [ ] With the check off ("Not now"), Little Snitch or `nettop -p Mneme` shows no connection to `api.github.com` from Mneme.
+
+047 Install from inside the app
+
+- [ ] After the [update key](#update-signing-key) is set up, a new version's run passes the "Make and sign the update archive" step, and the draft holds `Mneme-<version>-macos-arm64.app.tar.gz`, its `.sig` and `latest.json`. Unpacking the archive gives a `Mneme.app` that `spctl --assess --type execute -vv` reports as `Notarized Developer ID`.
+- [ ] Install the first version with 047 by hand into `/Applications`. Publish a newer pre-release with Include betas on. In the app, Install downloads it with progress, Restart now closes and reopens it, and Settings shows the new version.
+- [ ] After that update, macOS does not ask again for microphone or system-audio permission, and meetings, settings and downloaded models are all there.
+- [ ] With the update downloaded, start a meeting: Restart now is disabled and says why. Stop: Restart now works.
+- [ ] Open the app from the mounted disk image: the notice offers Download, not Install, and Settings says to move Mneme to Applications.
+- [ ] With Wi-Fi off, Install fails with a clear message and the app keeps working; Try again works once Wi-Fi is back.
+- [ ] Little Snitch (or `nettop`): nothing is downloaded from GitHub until Install is pressed.

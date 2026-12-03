@@ -984,6 +984,8 @@ describe("updates", () => {
       checked: false,
       automaticChecks: false,
       update: null,
+      install: null,
+      installBlocked: null,
     });
     const statuses: UpdateStatus[] = [];
     api.onUpdateStatus((status) => statuses.push(status));
@@ -1021,5 +1023,53 @@ describe("updates", () => {
       "That is not a version of Mneme.",
     );
     expect(api.mock.updatePagesOpened).toEqual(["0.3.0-beta.1"]);
+  });
+
+  test("Install downloads in steps, then Restart now restarts; refusals match the backend", async () => {
+    const api = create({
+      updates: { latest: MOCK_NEWER_VERSION, checked: true, downloadMs: 500 },
+    });
+    await expect(api.installUpdate("0.2.9")).rejects.toThrow(
+      "That version is not the one on offer.",
+    );
+    await expect(api.restartToUpdate()).rejects.toThrow(
+      "No new version has been downloaded yet.",
+    );
+    const states: string[] = [];
+    api.onUpdateStatus((status) => {
+      if (status.install !== null) states.push(status.install.state);
+    });
+    await api.installUpdate("0.3.0");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(states.at(0)).toBe("downloading");
+    expect(states.at(-1)).toBe("ready");
+    expect((await api.getUpdateStatus()).install?.state).toBe("ready");
+    await api.restartToUpdate();
+    expect(api.mock.restartsToUpdate).toBe(1);
+  });
+
+  test("a release without an update file, or a blocked copy, is not installed", async () => {
+    const pageOnly = create({
+      updates: {
+        latest: { ...MOCK_NEWER_VERSION, installable: false },
+        checked: true,
+      },
+    });
+    await expect(pageOnly.installUpdate("0.3.0")).rejects.toThrow(
+      "can't be installed from inside Mneme",
+    );
+    const blocked = create({
+      updates: {
+        latest: MOCK_NEWER_VERSION,
+        checked: true,
+        installBlocked: "Only the installed Mneme app can update itself.",
+      },
+    });
+    expect((await blocked.getUpdateStatus()).installBlocked).toBe(
+      "Only the installed Mneme app can update itself.",
+    );
+    await expect(blocked.installUpdate("0.3.0")).rejects.toThrow(
+      "Only the installed Mneme app can update itself.",
+    );
   });
 });

@@ -88,8 +88,8 @@ Everything is plain text. Deleting a meeting moves its folder to the Trash.
 
 Local-only is a hard rule of the project, not a setting:
 
-- No analytics, crash reporting or auto-updater. Mneme can tell you that a new version is out, but never downloads or installs one.
-- Nothing leaves the machine unless you point Mneme at a server. Only three parts may open a network connection: the model downloader; the notes server client, which connects only to a server you saved in Settings; and the update check, which asks GitHub's releases list once a day only if you turned it on in Settings, or once when you press Check now.
+- No analytics, crash reporting or automatic updates. Mneme can tell you that a new version is out. It downloads one only when you press Install, installs it only if it is signed with Mneme's own update key, and puts it in place only when you press Restart now.
+- Nothing leaves the machine unless you point Mneme at a server. Only four parts may open a network connection: the model downloader; the notes server client, which connects only to a server you saved in Settings; the update check, which asks GitHub's releases list once a day only if you turned it on in Settings, or once when you press Check now; and the updater, which downloads a new version from its GitHub release only when you press Install.
 - The app's content security policy allows no remote sources, and a test fails if one is added.
 
 [`scripts/audit-local-only.sh`](scripts/audit-local-only.sh) checks these rules against the dependency tree and the app configuration. [docs/release.md](docs/release.md#local-only-audit) explains what it covers and what it can't see.

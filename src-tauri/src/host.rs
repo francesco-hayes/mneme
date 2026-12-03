@@ -3,7 +3,7 @@
 //! Nothing here runs in tests: it needs a window, devices, a model file and
 //! the user's permissions.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
@@ -21,6 +21,7 @@ use crate::app::{
 };
 use crate::dto;
 use crate::tray;
+use crate::updater::{self, AppUpdater};
 
 /// Event carrying a `RecordingState`: on every change, and about once a
 /// second while a meeting records.
@@ -36,11 +37,16 @@ pub const UPDATE_STATUS_EVENT: &str = "update-status";
 
 pub struct TauriHost {
     app: AppHandle,
+    /// Installs a new version from inside the app (issue 047).
+    updater: AppUpdater<tauri::Wry>,
 }
 
 impl TauriHost {
     pub fn new(app: AppHandle) -> Self {
-        Self { app }
+        Self {
+            updater: AppUpdater::new(app.clone()),
+            app,
+        }
     }
 }
 
@@ -207,6 +213,27 @@ impl Host for TauriHost {
             return Err(format!("Not a web page: {url}"));
         }
         open(&[std::ffi::OsStr::new(url)])
+    }
+
+    fn app_bundle(&self) -> Option<PathBuf> {
+        updater::app_bundle(&std::env::current_exe().ok()?)
+    }
+
+    fn download_update(
+        &self,
+        version: &str,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<()> {
+        self.updater.download(version, progress)
+    }
+
+    fn install_update(&self, version: &str) -> Result<()> {
+        self.updater.install(version)
+    }
+
+    fn restart(&self) {
+        // Goes through RunEvent::Exit, so `shutdown` runs first.
+        self.app.request_restart();
     }
 }
 

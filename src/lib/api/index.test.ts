@@ -47,7 +47,7 @@ async function loadTauriApi(): Promise<Api> {
 test("every method of the Tauri implementation calls its backend command", async () => {
   const tauriApi = await loadTauriApi();
   const methods = Object.keys(tauriApi) as (keyof Api)[];
-  expect(methods).toHaveLength(45);
+  expect(methods).toHaveLength(47);
 
   invoke.mockResolvedValue("result");
   const calls: [Promise<unknown>, string, Record<string, unknown>?][] = [
@@ -138,6 +138,8 @@ test("every method of the Tauri implementation calls its backend command", async
       "open_update_page",
       { version: "0.3.0" },
     ],
+    [tauriApi.installUpdate("0.3.0"), "install_update", { version: "0.3.0" }],
+    [tauriApi.restartToUpdate(), "restart_to_update"],
   ];
   // The seven subscriptions are the only methods that are not commands;
   // `enhanceMeeting` is called twice.

@@ -59,6 +59,11 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
     (version: string) => api.openUpdatePage(version),
     [],
   );
+  const install = useCallback(
+    (version: string) => api.installUpdate(version),
+    [],
+  );
+  const restart = useCallback(() => api.restartToUpdate(), []);
 
   const value = useMemo<Updates>(
     () => ({
@@ -67,10 +72,21 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
       checkError,
       check,
       openPage,
+      install,
+      restart,
       laterVersion,
       later: setLaterVersion,
     }),
-    [status, checking, checkError, check, openPage, laterVersion],
+    [
+      status,
+      checking,
+      checkError,
+      check,
+      openPage,
+      install,
+      restart,
+      laterVersion,
+    ],
   );
 
   return <UpdatesContext value={value}>{children}</UpdatesContext>;
