@@ -1143,3 +1143,17 @@ describe("global shortcut", () => {
     expect(await field()).toHaveTextContent("Hyper+MediaPlayPause");
   });
 });
+
+test("Appearance switches between light and dark at once", async () => {
+  localStorage.clear();
+  renderSettings();
+  const theme = await screen.findByRole("combobox", { name: "Theme" });
+  expect(theme).toHaveValue("system");
+
+  await userEvent.selectOptions(theme, "dark");
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  await userEvent.selectOptions(theme, "light");
+  expect(document.documentElement.dataset.theme).toBe("light");
+  expect(localStorage.getItem("mneme.appearance")).toBe("light");
+  localStorage.clear();
+});
