@@ -20,6 +20,7 @@ import type {
   RecordingState,
   Settings,
   TranscriptLine,
+  UpdateStatus,
 } from "./types";
 
 /** Event names, as `src-tauri/src/host.rs` and `src-tauri/src/tray.rs` send them. */
@@ -30,6 +31,7 @@ const DOWNLOAD_PROGRESS_EVENT = "download-progress";
 const OPEN_MEETING_EVENT = "open-meeting";
 const ENHANCE_STATE_EVENT = "enhance-state";
 const ENHANCE_TEXT_EVENT = "enhance-text";
+const UPDATE_STATUS_EVENT = "update-status";
 
 /**
  * Calls a backend command. The backend rejects with a plain sentence; the UI
@@ -131,4 +133,9 @@ export const tauriApi: Api = {
       apiKey: apiKey ?? null,
     }),
   setNotesServerKey: (apiKey) => call<void>("set_notes_server_key", { apiKey }),
+  // Updates (issue 046).
+  getUpdateStatus: () => call<UpdateStatus>("get_update_status"),
+  checkForUpdates: () => call<UpdateStatus>("check_for_updates"),
+  onUpdateStatus: (cb) => subscribe<UpdateStatus>(UPDATE_STATUS_EVENT, cb),
+  openUpdatePage: (version) => call<void>("open_update_page", { version }),
 };

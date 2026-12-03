@@ -46,6 +46,9 @@ fn defaults() -> Settings {
         notes_source: None,
         auto_enhance: false,
         approved_hosts: Vec::new(),
+        update_checks: None,
+        update_betas: false,
+        skipped_version: None,
     }
 }
 
@@ -127,6 +130,9 @@ fn a_patch_that_changes_nothing_writes_nothing() {
             notes_source: Patch::Keep,
             auto_enhance: Patch::Keep,
             approved_hosts: Patch::Keep,
+            update_checks: Patch::Keep,
+            update_betas: Patch::Keep,
+            skipped_version: Patch::Keep,
         })
         .unwrap();
 
@@ -168,6 +174,9 @@ fn the_file_uses_the_names_of_the_frontend_contract() {
             }),
             auto_enhance: Patch::Set(true),
             approved_hosts: Patch::Set(vec!["notes.example.com".to_owned()]),
+            update_checks: Patch::Set(true),
+            update_betas: Patch::Set(false),
+            skipped_version: set("0.3.0"),
         })
         .unwrap();
 
@@ -186,6 +195,9 @@ fn the_file_uses_the_names_of_the_frontend_contract() {
         },
         "autoEnhance": true,
         "approvedHosts": ["notes.example.com"],
+        "updateChecks": true,
+        "updateBetas": false,
+        "skippedVersion": "0.3.0",
     });
     assert_eq!(json_of(&path), expected);
     // What a Tauri command returns to the frontend has the same names.
@@ -202,6 +214,9 @@ fn the_file_uses_the_names_of_the_frontend_contract() {
             "notesSource": null,
             "autoEnhance": false,
             "approvedHosts": [],
+            "updateChecks": null,
+            "updateBetas": false,
+            "skippedVersion": null,
         })
     );
 
@@ -212,7 +227,7 @@ fn the_file_uses_the_names_of_the_frontend_contract() {
         text,
         serde_json::to_string_pretty(&json_of(&path)).unwrap() + "\n"
     );
-    assert_eq!(text.lines().count(), 18, "{text}");
+    assert_eq!(text.lines().count(), 21, "{text}");
     assert!(text.contains("\n  \"language\": \"en\""), "{text}");
     assert_eq!(names_in(dir.path()), [SETTINGS_FILE]);
 }
@@ -322,6 +337,9 @@ fn keep_clear_and_set_are_three_different_things() {
         notes_source: Patch::Keep,
         auto_enhance: Patch::Keep,
         approved_hosts: Patch::Keep,
+        update_checks: Patch::Keep,
+        update_betas: Patch::Keep,
+        skipped_version: Patch::Keep,
     };
     let after_all_set = store.update(&all_set).unwrap();
     assert_eq!(after_all_set.global_shortcut.as_deref(), Some("Alt+Space"));
@@ -434,6 +452,9 @@ fn a_patch_from_the_frontend_tells_null_from_absent() {
             notes_source: Patch::Keep,
             auto_enhance: Patch::Keep,
             approved_hosts: Patch::Keep,
+            update_checks: Patch::Keep,
+            update_betas: Patch::Keep,
+            skipped_version: Patch::Keep,
         }
     );
     assert_eq!(
@@ -448,6 +469,9 @@ fn a_patch_from_the_frontend_tells_null_from_absent() {
             notes_source: Patch::Keep,
             auto_enhance: Patch::Keep,
             approved_hosts: Patch::Keep,
+            update_checks: Patch::Keep,
+            update_betas: Patch::Keep,
+            skipped_version: Patch::Keep,
         }
     );
 
@@ -575,6 +599,9 @@ fn values_survive_a_reopen() {
             notes_source: Patch::Keep,
             auto_enhance: Patch::Keep,
             approved_hosts: Patch::Keep,
+            update_checks: Patch::Keep,
+            update_betas: Patch::Keep,
+            skipped_version: Patch::Keep,
         })
         .unwrap();
 
@@ -593,6 +620,9 @@ fn values_survive_a_reopen() {
             notes_source: None,
             auto_enhance: false,
             approved_hosts: Vec::new(),
+            update_checks: None,
+            update_betas: false,
+            skipped_version: None,
         }
     );
 
@@ -856,6 +886,9 @@ fn one_bad_value_costs_only_that_setting_and_stays_in_the_file() {
             notes_source: None,
             auto_enhance: false,
             approved_hosts: Vec::new(),
+            update_checks: None,
+            update_betas: false,
+            skipped_version: None,
         }
     );
     match warnings.as_slice() {
@@ -1423,6 +1456,9 @@ fn updates_from_several_threads_are_all_kept() {
         notes_source: None,
         auto_enhance: false,
         approved_hosts: Vec::new(),
+        update_checks: None,
+        update_betas: false,
+        skipped_version: None,
     };
     assert_eq!(store.get(), expected);
     assert_eq!(open_clean(&path).get(), expected);
@@ -1755,4 +1791,36 @@ fn the_approved_hosts_can_be_replaced_or_cleared() {
             other => panic!("{bad}: {other:?}"),
         }
     }
+}
+
+#[test]
+fn the_update_check_is_unasked_until_answered_and_can_be_asked_again() {
+    let (_dir, path) = data_dir();
+    let store = open_clean(&path);
+    let settings = store.get();
+    assert_eq!(settings.update_checks, None);
+    assert!(!settings.update_betas);
+    assert_eq!(settings.skipped_version, None);
+
+    let patch: SettingsPatch = serde_json::from_str(
+        r#"{"updateChecks": false, "updateBetas": true, "skippedVersion": " 0.3.0 "}"#,
+    )
+    .unwrap();
+    let settings = store.update(&patch).unwrap();
+    assert_eq!(settings.update_checks, Some(false));
+    assert!(settings.update_betas);
+    assert_eq!(settings.skipped_version.as_deref(), Some("0.3.0"));
+    assert_eq!(
+        json_of(&path),
+        json!({"updateChecks": false, "updateBetas": true, "skippedVersion": "0.3.0"})
+    );
+    assert_eq!(open_clean(&path).get(), settings);
+
+    // `null` clears: the question is asked again, nothing is skipped.
+    let patch: SettingsPatch =
+        serde_json::from_str(r#"{"updateChecks": null, "skippedVersion": null}"#).unwrap();
+    let settings = store.update(&patch).unwrap();
+    assert_eq!(settings.update_checks, None);
+    assert_eq!(settings.skipped_version, None);
+    assert_eq!(json_of(&path), json!({"updateBetas": true}));
 }

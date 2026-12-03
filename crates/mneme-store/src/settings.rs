@@ -23,7 +23,10 @@
 //!     "contextTokens": 32768
 //!   },
 //!   "autoEnhance": false,
-//!   "approvedHosts": ["notes.example.com"]
+//!   "approvedHosts": ["notes.example.com"],
+//!   "updateChecks": true,
+//!   "updateBetas": false,
+//!   "skippedVersion": "0.3.0"
 //! }
 //! ```
 //!
@@ -31,8 +34,9 @@
 //! empty string means "not set", and the setting has its default: no default
 //! model, language `en`, no shortcut, the meetings root the app passed in,
 //! the system default microphone, spellcheck off, no notes source, no
-//! automatic enhancement, no approved hosts. So a file written before a
-//! setting existed reads as that setting's default.
+//! automatic enhancement, no approved hosts, the update check not yet asked
+//! about, no betas, no skipped version. So a file written before a setting
+//! existed reads as that setting's default.
 //!
 //! A server's API key is never in this file: [`NotesSource`] has no field
 //! for one, and a key sent along with a source is dropped.
@@ -102,6 +106,9 @@ const KEY_MICROPHONE_ID: &str = "microphoneId";
 const KEY_NOTES_SOURCE: &str = "notesSource";
 const KEY_AUTO_ENHANCE: &str = "autoEnhance";
 const KEY_APPROVED_HOSTS: &str = "approvedHosts";
+const KEY_UPDATE_CHECKS: &str = "updateChecks";
+const KEY_UPDATE_BETAS: &str = "updateBetas";
+const KEY_SKIPPED_VERSION: &str = "skippedVersion";
 
 /// How many names are tried for a file moved aside: `.bad`, then `.bad.2`
 /// to `.bad.999`.
@@ -111,7 +118,8 @@ const MAX_BAD_FILES: u32 = 999;
 ///
 /// Serializes with the field names of the frontend contract
 /// (`defaultModelId`, `language`, `globalShortcut`, `spellcheck`,
-/// `microphoneId`, `notesSource`, `autoEnhance`, `approvedHosts`) plus
+/// `microphoneId`, `notesSource`, `autoEnhance`, `approvedHosts`,
+/// `updateChecks`, `updateBetas`, `skippedVersion`) plus
 /// `meetingsRoot`, which the contract does not have. The contract's
 /// `notesSource` of a server also has `hasApiKey`, which this crate cannot
 /// know: the key is in the Keychain.
@@ -146,6 +154,15 @@ pub struct Settings {
     /// were approved. Each is trimmed and lowercase, and appears once.
     /// Empty by default.
     pub approved_hosts: Vec<String>,
+    /// Whether Mneme asks GitHub once a day for a new version (issue 046).
+    /// `None` until the user answers the question, which the window asks
+    /// once; the check runs only on `Some(true)`.
+    pub update_checks: Option<bool>,
+    /// Whether betas count as a new version. Off by default.
+    pub update_betas: bool,
+    /// A version the user chose to skip: the window does not offer it
+    /// again. Any text. `None` by default.
+    pub skipped_version: Option<String>,
 }
 
 /// Where enhanced notes are made (PRD 07): one of three kinds.
@@ -223,7 +240,8 @@ pub enum Patch<T> {
     Keep,
     /// Back to "not set": no default model, no shortcut, language `en`,
     /// the default meetings root, spellcheck off, the default microphone,
-    /// no notes source, no automatic enhancement, no approved hosts.
+    /// no notes source, no automatic enhancement, no approved hosts, the
+    /// update check not asked about, no betas, no skipped version.
     Clear,
     /// Set it to this value.
     Set(T),
@@ -288,6 +306,13 @@ pub struct SettingsPatch {
     /// [`SettingsStore::approve_host`].
     #[serde(default)]
     pub approved_hosts: Patch<Vec<String>>,
+    /// [`Patch::Clear`] puts the question back: not asked yet.
+    #[serde(default)]
+    pub update_checks: Patch<bool>,
+    #[serde(default)]
+    pub update_betas: Patch<bool>,
+    #[serde(default)]
+    pub skipped_version: Patch<String>,
 }
 
 /// Something [`SettingsStore::open`] found wrong with the file. None of
@@ -623,6 +648,9 @@ fn read_settings(
         notes_source: notes_source_of(document, warnings),
         auto_enhance: bool_of(document, KEY_AUTO_ENHANCE, warnings).unwrap_or(false),
         approved_hosts: hosts_of(document, warnings),
+        update_checks: bool_of(document, KEY_UPDATE_CHECKS, warnings),
+        update_betas: bool_of(document, KEY_UPDATE_BETAS, warnings).unwrap_or(false),
+        skipped_version: text_of(document, KEY_SKIPPED_VERSION, true, warnings),
     }
 }
 
@@ -855,9 +883,12 @@ fn apply(document: &mut Map<String, Value>, patch: &SettingsPatch) -> Result<()>
     put(KEY_GLOBAL_SHORTCUT, trimmed(&patch.global_shortcut));
     put(KEY_MEETINGS_ROOT, meetings_root);
     put(KEY_MICROPHONE_ID, trimmed(&patch.microphone_id));
+    put(KEY_SKIPPED_VERSION, trimmed(&patch.skipped_version));
     for (key, change) in [
         (KEY_SPELLCHECK, patch.spellcheck),
         (KEY_AUTO_ENHANCE, patch.auto_enhance),
+        (KEY_UPDATE_CHECKS, patch.update_checks),
+        (KEY_UPDATE_BETAS, patch.update_betas),
     ] {
         match change {
             Patch::Keep => {}

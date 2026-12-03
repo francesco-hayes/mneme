@@ -88,7 +88,11 @@ pub fn run() {
             match &state.core {
                 // Loads the model in the background, so New meeting is fast.
                 // `shutdown` at exit frees it.
-                Ok(core) => core.warm_up(),
+                Ok(core) => {
+                    core.warm_up();
+                    // Asks GitHub only while the user has the check on.
+                    core.start_update_checks();
+                }
                 Err(error) => eprintln!("mneme: {error}"),
             }
             app.manage(state);
@@ -147,6 +151,9 @@ pub fn run() {
             commands::get_model_file,
             commands::test_notes_server,
             commands::set_notes_server_key,
+            commands::get_update_status,
+            commands::check_for_updates,
+            commands::open_update_page,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Mneme");

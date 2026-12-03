@@ -11,6 +11,7 @@ import { ModelLibraryProvider } from "../state/ModelLibraryProvider";
 import { NavigationProvider } from "../state/NavigationProvider";
 import type { Route } from "../state/navigation";
 import { RecordingProvider } from "../state/RecordingProvider";
+import { UpdatesProvider } from "../state/UpdatesProvider";
 
 interface ShellOptions {
   /** The screen to start on. Default: Home. */
@@ -18,8 +19,8 @@ interface ShellOptions {
 }
 
 /**
- * Renders `ui` inside the recording, model library, enhance, meeting library
- * and navigation providers,
+ * Renders `ui` inside the recording, model library, updates, enhance, meeting
+ * library and navigation providers,
  * for a component that calls `useRecording`, `useModelLibrary` or
  * `useNavigation` (anything containing a `Screen` does).
  */
@@ -30,11 +31,13 @@ export function renderWithProviders(
   return render(
     <RecordingProvider>
       <ModelLibraryProvider>
-        <EnhanceProvider>
-          <LibraryProvider>
-            <NavigationProvider initialRoute={route}>{ui}</NavigationProvider>
-          </LibraryProvider>
-        </EnhanceProvider>
+        <UpdatesProvider>
+          <EnhanceProvider>
+            <LibraryProvider>
+              <NavigationProvider initialRoute={route}>{ui}</NavigationProvider>
+            </LibraryProvider>
+          </EnhanceProvider>
+        </UpdatesProvider>
       </ModelLibraryProvider>
     </RecordingProvider>,
   );

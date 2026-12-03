@@ -4,6 +4,8 @@
 // A change to the contract is made here first and noted in the issue that needed it.
 // The enhanced-notes additions are prds/07-enhanced-notes.md's block, merged in
 // by issue 043, which also added `EnhancedNotes` and `getModelFile`.
+// Issue 046 added the update settings, `UpdateInfo`, `UpdateStatus` and the
+// four update methods at the end of `Api`.
 
 export type MeetingStatus = 'recording' | 'complete' | 'interrupted';
 export type Permission = 'granted' | 'denied' | 'undetermined';
@@ -13,7 +15,7 @@ export interface Meeting extends MeetingSummary { notes: string; transcriptLineC
 export interface TranscriptLine { t: string; speaker: 'Me' | 'Them'; text: string }
 export interface ModelInfo { id: string; name: string; sizeBytes: number; note: string; englishOnly: boolean; installed: boolean }
 export interface DownloadProgress { modelId: string; receivedBytes: number; totalBytes: number; state: 'downloading' | 'verifying' | 'done' | 'cancelled' | 'error'; error?: string }
-export interface Settings { defaultModelId: string | null; language: string; globalShortcut: string | null; spellcheck: boolean; microphoneId: string | null; notesSource: NotesSource | null; autoEnhance: boolean; approvedHosts: string[] }
+export interface Settings { defaultModelId: string | null; language: string; globalShortcut: string | null; spellcheck: boolean; microphoneId: string | null; notesSource: NotesSource | null; autoEnhance: boolean; approvedHosts: string[]; updateChecks: boolean | null; updateBetas: boolean; skippedVersion: string | null }
 export interface RecordingState { status: 'idle' | 'recording' | 'stopping'; meetingId: string | null; elapsedSecs: number; modelId: string | null; warning: string | null; starting: boolean }
 export interface Permissions { microphone: Permission; systemAudio: Permission }
 export interface Microphone { id: string; name: string; isDefault: boolean }
@@ -29,6 +31,8 @@ export interface EnhanceState { meetingId: string; status: EnhanceStatus; elapse
 export interface EnhancedNotes { text: string; source: NotesSource['kind']; model: string; ranOn: string; generatedAt: string; edited: boolean }
 export interface NotesModelInfo extends ModelInfo { tier: 'small' | 'standard' | 'large'; license: string; recommended: boolean; tooLarge: boolean }
 export interface ModelFileInfo { path: string; name: string; sizeBytes: number; contextTokens: number; tooLarge: boolean }
+export interface UpdateInfo { version: string; prerelease: boolean; publishedAt: string; skipped: boolean }
+export interface UpdateStatus { currentVersion: string; checked: boolean; automaticChecks: boolean | null; update: UpdateInfo | null }
 
 export interface Api {
   listMeetings(): Promise<MeetingSummary[]>;
@@ -71,4 +75,8 @@ export interface Api {
   getModelFile(path: string): Promise<ModelFileInfo | null>; // null when no file is at the path
   testNotesServer(baseUrl: string, apiKey?: string): Promise<{ models: string[] }>;
   setNotesServerKey(apiKey: string | null): Promise<void>; // Keychain
+  getUpdateStatus(): Promise<UpdateStatus>; // what the last check found; asks no one
+  checkForUpdates(): Promise<UpdateStatus>; // asks GitHub now, whatever updateChecks says
+  onUpdateStatus(cb: (s: UpdateStatus) => void): () => void; // after every check, and when updateChecks, updateBetas or skippedVersion change
+  openUpdatePage(version: string): Promise<void>; // the release page, in the browser
 }

@@ -9,6 +9,7 @@ import { LibraryProvider } from "./state/LibraryProvider";
 import { ModelLibraryProvider } from "./state/ModelLibraryProvider";
 import { NavigationProvider } from "./state/NavigationProvider";
 import { RecordingProvider } from "./state/RecordingProvider";
+import { UpdatesProvider } from "./state/UpdatesProvider";
 
 const loadModels = () => api.listModels();
 
@@ -42,9 +43,11 @@ export default function App() {
   return (
     <RecordingProvider>
       <ModelLibraryProvider>
-        <EnhanceProvider>
-          <Startup />
-        </EnhanceProvider>
+        <UpdatesProvider>
+          <EnhanceProvider>
+            <Startup />
+          </EnhanceProvider>
+        </UpdatesProvider>
       </ModelLibraryProvider>
     </RecordingProvider>
   );

@@ -66,6 +66,9 @@ describe("loading", () => {
       notesSource: null,
       autoEnhance: false,
       approvedHosts: [],
+      updateChecks: false,
+      updateBetas: false,
+      skippedVersion: null,
     });
   });
 

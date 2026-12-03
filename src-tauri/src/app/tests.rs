@@ -15,6 +15,8 @@ use super::*;
 
 mod enhance;
 use enhance::{NotesFake, TestKeys};
+mod updates;
+use updates::UpdatesFake;
 
 const WAIT: Duration = Duration::from_secs(20);
 /// A tick no test reaches: the watcher then only ends with the recording.
@@ -100,6 +102,8 @@ struct TestHost {
     keys: TestKeys,
     /// The notes models opened, in place of a server.
     notes: NotesFake,
+    /// GitHub's releases and the browser, in place of the real ones.
+    updates: UpdatesFake,
 }
 
 impl TestHost {
@@ -130,6 +134,7 @@ impl TestHost {
             enhance_texts: Mutex::default(),
             keys: TestKeys::default(),
             notes: NotesFake::new(),
+            updates: UpdatesFake::default(),
         }
     }
 
@@ -322,6 +327,23 @@ impl Host for TestHost {
 
     fn pick_model_file(&self) -> Option<PathBuf> {
         self.notes.picked.lock().unwrap().clone()
+    }
+
+    fn fetch_releases(&self) -> Result<Vec<mneme_update_check::Release>> {
+        self.updates.fetch()
+    }
+
+    fn update_status(&self, status: &dto::UpdateStatus) {
+        self.updates.sent.lock().unwrap().push(status.clone());
+    }
+
+    fn open_web_page(&self, url: &str) -> Result<()> {
+        self.updates.opened.lock().unwrap().push(url.to_owned());
+        Ok(())
+    }
+
+    fn app_version(&self) -> String {
+        updates::RUNNING.to_owned()
     }
 }
 

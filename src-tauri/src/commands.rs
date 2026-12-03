@@ -299,3 +299,20 @@ pub async fn set_notes_server_key(
     })
     .await
 }
+
+// ---- Updates (issue 046) ----
+
+#[tauri::command]
+pub async fn get_update_status(state: State<'_, AppState>) -> CommandResult<dto::UpdateStatus> {
+    run(state, |core| Ok(core.update_status())).await
+}
+
+#[tauri::command]
+pub async fn check_for_updates(state: State<'_, AppState>) -> CommandResult<dto::UpdateStatus> {
+    run(state, |core| core.check_for_updates()).await
+}
+
+#[tauri::command]
+pub async fn open_update_page(state: State<'_, AppState>, version: String) -> CommandResult<()> {
+    run(state, move |core| core.open_update_page(&version)).await
+}

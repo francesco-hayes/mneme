@@ -2279,6 +2279,7 @@ dependencies = [
  "mneme-pipeline",
  "mneme-store",
  "mneme-transcribe",
+ "mneme-update-check",
  "objc2-foundation",
  "rfd",
  "serde",
@@ -2388,6 +2389,16 @@ dependencies = [
  "tempfile",
  "ureq",
  "whisper-rs",
+]
+
+[[package]]
+name = "mneme-update-check"
+version = "0.2.0"
+dependencies = [
+ "semver",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

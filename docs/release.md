@@ -229,13 +229,13 @@ Notarization uploads the app to Apple. It is the one step in this project that s
 scripts/audit-local-only.sh
 ```
 
-The rule: nothing leaves the machine unless you point Mneme at a server. Exactly two workspace crates may open a network connection: the model downloader in `mneme-transcribe` and the notes server client in `mneme-chat-client` (PRD 07), each only through `ureq`. The audit is read-only and runs offline. It exits 0 when everything passes and 1 on any violation. It checks:
+The rule: nothing leaves the machine unless you point Mneme at a server. Exactly three workspace crates may open a network connection: the model downloader in `mneme-transcribe`, the notes server client in `mneme-chat-client` (PRD 07) and the opt-in update check in `mneme-update-check` (issue 046), each only through `ureq`. The audit is read-only and runs offline. It exits 0 when everything passes and 1 on any violation. It checks:
 
-1. **Dependencies outside the two network crates.** No crate on its denylist of network-capable crates (HTTP clients and servers, TLS stacks, WebSocket, QUIC, DNS, raw sockets, and `tokio` or `mio` with the `net` feature) may be reachable from any workspace crate without passing through `mneme-transcribe` or `mneme-chat-client`. A third crate that depends on `ureq` fails here.
-2. **Dependencies inside the two network crates.** Within each of them, such crates may only be reached through `ureq`, the one allowed HTTP client.
-3. **Plugins.** No updater, analytics or crash-reporting crate in the dependency tree, and no such package in `package.json`.
+1. **Dependencies outside the three network crates.** No crate on its denylist of network-capable crates (HTTP clients and servers, TLS stacks, WebSocket, QUIC, DNS, raw sockets, and `tokio` or `mio` with the `net` feature) may be reachable from any workspace crate without passing through `mneme-transcribe`, `mneme-chat-client` or `mneme-update-check`. A fourth crate that depends on `ureq` fails here.
+2. **Dependencies inside the three network crates.** Within each of them, such crates may only be reached through `ureq`, the one allowed HTTP client.
+3. **Plugins.** No updater, analytics or crash-reporting crate in the dependency tree, and no such package in `package.json`. The update check is not an updater: it reads GitHub's releases list and never downloads the app.
 4. **Tauri configuration.** The content security policy exists, has a `default-src`, and names no remote source (`http://ipc.localhost` and `ipc:` are Tauri's in-process channel and are allowed). No updater config, no window or frontend loaded from a URL. Each overlay file is checked merged over the main config. Capabilities grant nothing to remote URLs and no network, shell or updater permission.
-5. **Our own sources.** No socket type from the standard library (`std::net`, `TcpStream` and so on) is named in workspace code outside `crates/mneme-transcribe/src/models` and `crates/mneme-chat-client/src`. (Both hold a test server on `127.0.0.1` used only by their tests.)
+5. **Our own sources.** No socket type from the standard library (`std::net`, `TcpStream` and so on) is named in workspace code outside `crates/mneme-transcribe/src/models`, `crates/mneme-chat-client/src` and `crates/mneme-update-check/src`. (Each holds a test server on `127.0.0.1` used only by its tests.)
 
 `scripts/audit-local-only.sh --list` prints the denylist. To see the check fail, name a crate that is present as if it were a network crate:
 
@@ -244,6 +244,8 @@ scripts/audit-local-only.sh --deny hound    # fails: hound is used outside the n
 ```
 
 State on 2026-12-02 (issue 039): it passes. The network-capable crates in the tree are `ureq`, `ureq-proto`, `rustls`, `rustls-webpki` and `webpki-roots`, all behind `mneme-transcribe` or `mneme-chat-client` and `ureq`. `mneme-chat-client` also brings `security-framework` for the Keychain (not on the denylist; it is not used for connections). Tauri brings `http` and `url` (types only, not on the denylist) and `tokio` without `net`. Adding `ureq` to a third crate (tried with `mneme-store`, then reverted) fails check 1, and naming `std::net::TcpStream` in its sources fails check 5.
+
+State on 2026-12-03 (issue 046): it passes with `mneme-update-check` as the third network crate, on the same `ureq` and TLS crates.
 
 What it cannot see:
 
@@ -267,7 +269,7 @@ Do this with a built app (`pnpm tauri build`), not the dev server.
 
 Run it with no notes server saved in Settings: then nothing leaves the machine. A saved server is reached only when notes are enhanced or Settings' Test button is pressed.
 
-Optional, with the network on: while a meeting records, `lsof -nP -i -a -p "$(pgrep -i -x mneme)"` should print nothing. It should list a connection only while a model is downloading or notes are being sent to a server you saved.
+Optional, with the network on: while a meeting records, `lsof -nP -i -a -p "$(pgrep -i -x mneme)"` should print nothing. It should list a connection only while a model is downloading, notes are being sent to a server you saved, or an update check you turned on or asked for is running (to `api.github.com`, a few seconds).
 
 ## Before a release
 
@@ -374,3 +376,9 @@ Issues with no manual checks: 001, 005, 006, 007, 010 to 020, 026.
 - [ ] After adding the [signing secrets](#signing-secrets), push a new version: the run passes every step and the draft holds the three files.
 - [ ] On another Apple Silicon Mac, download the `.dmg` in a browser, open it, drag Mneme to Applications and open it: no Gatekeeper warning. Do the same with the `.zip`, once with Wi-Fi off.
 - [ ] Remove one secret (or run on a fork without them): the run fails at its first step and names the missing secret.
+
+046 Update check
+
+- [ ] In a built app with the automatic check on, a newer published release shows the notice within a minute of launch; Download opens its page in the browser.
+- [ ] With Wi-Fi off, Check now in Settings says GitHub could not be reached, and nothing else changes.
+- [ ] With the check off ("Not now"), Little Snitch or `nettop -p Mneme` shows no connection to `api.github.com` from Mneme.

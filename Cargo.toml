@@ -8,6 +8,7 @@ members = [
     "crates/mneme-pipeline",
     "crates/mneme-enhance",
     "crates/mneme-chat-client",
+    "crates/mneme-update-check",
     "crates/mneme-llm",
     "src-tauri",
 ]

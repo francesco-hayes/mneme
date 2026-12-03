@@ -33,6 +33,9 @@ mneme-enhance = { path = "../crates/mneme-enhance" }
 # The notes server client: the only way this crate reaches the network, and
 # only for a server the user saved (PRD 07; scripts/audit-local-only.sh).
 mneme-chat-client = { path = "../crates/mneme-chat-client" }
+# Asks GitHub whether a newer Mneme is out, only when the user turned the
+# check on or pressed Check now (issue 046). It never downloads or installs.
+mneme-update-check = { path = "../crates/mneme-update-check" }
 # The bundled notes engine (issue 038): llama.cpp on Metal, as six dylibs
 # the app ships in Contents/Frameworks (see build.rs and tauri.conf.json).
 mneme-llm = { path = "../crates/mneme-llm" }

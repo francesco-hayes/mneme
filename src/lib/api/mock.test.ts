@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   createMockApi,
+  MOCK_APP_VERSION,
+  MOCK_NEWER_VERSION,
   headingTitle,
   MOCK_MIC_ONLY_WARNING,
   MOCK_MICROPHONES,
@@ -13,7 +15,12 @@ import {
   MOCK_MODEL_CATALOG,
   MOCK_RETIRED_MODEL_IDS,
 } from "./mockSeed";
-import type { DownloadProgress, RecordingError, RecordingState } from "./types";
+import type {
+  DownloadProgress,
+  RecordingError,
+  RecordingState,
+  UpdateStatus,
+} from "./types";
 
 const NOW = new Date(2026, 10, 12, 15, 0, 0); // Nov 12 2026, 3:00 PM local time
 
@@ -715,6 +722,9 @@ describe("settings and permissions", () => {
       notesSource: null,
       autoEnhance: false,
       approvedHosts: [],
+      updateChecks: false,
+      updateBetas: false,
+      skippedVersion: null,
     });
   });
 
@@ -733,6 +743,9 @@ describe("settings and permissions", () => {
       notesSource: null,
       autoEnhance: false,
       approvedHosts: [],
+      updateChecks: false,
+      updateBetas: false,
+      skippedVersion: null,
     });
     expect(await api.getSettings()).toEqual(updated);
 
@@ -958,5 +971,53 @@ describe("the title from the notes", () => {
     await api.renameMeeting(live.id, "Board prep");
     const after = await api.saveNotes(live.id, "# Weekly sync, moved\n");
     expect(after.title).toBe("Board prep");
+  });
+});
+
+describe("updates", () => {
+  test("nothing is checked or offered until a check, and a check finds the latest", async () => {
+    const api = create({ updates: { latest: MOCK_NEWER_VERSION } });
+    expect(await api.getUpdateStatus()).toEqual({
+      currentVersion: MOCK_APP_VERSION,
+      checked: false,
+      automaticChecks: false,
+      update: null,
+    });
+    const statuses: UpdateStatus[] = [];
+    api.onUpdateStatus((status) => statuses.push(status));
+
+    const found = await api.checkForUpdates();
+    expect(found.checked).toBe(true);
+    expect(found.update).toEqual(MOCK_NEWER_VERSION);
+    expect(statuses).toEqual([found]);
+  });
+
+  test("betas count only with betas on, and a skipped version is marked", async () => {
+    const beta = {
+      ...MOCK_NEWER_VERSION,
+      version: "0.3.0-beta.1",
+      prerelease: true,
+    };
+    const api = create({ updates: { latest: beta, checked: true } });
+    const statuses: UpdateStatus[] = [];
+    api.onUpdateStatus((status) => statuses.push(status));
+    expect((await api.getUpdateStatus()).update).toBeNull();
+
+    await api.updateSettings({ updateBetas: true });
+    expect(statuses.at(-1)?.update?.version).toBe("0.3.0-beta.1");
+    await api.updateSettings({ skippedVersion: "0.3.0-beta.1" });
+    expect(statuses.at(-1)?.update?.skipped).toBe(true);
+    // An unrelated setting sends nothing.
+    await api.updateSettings({ spellcheck: true });
+    expect(statuses).toHaveLength(2);
+  });
+
+  test("openUpdatePage takes only a version", async () => {
+    const api = create();
+    await api.openUpdatePage("0.3.0-beta.1");
+    await expect(api.openUpdatePage("https://evil.invalid")).rejects.toThrow(
+      "That is not a version of Mneme.",
+    );
+    expect(api.mock.updatePagesOpened).toEqual(["0.3.0-beta.1"]);
   });
 });

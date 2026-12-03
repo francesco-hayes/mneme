@@ -14,6 +14,7 @@ import styles from "./AppShell.module.css";
 import { RecordingBar } from "./RecordingBar";
 import { RecordingErrorNotice } from "./RecordingErrorNotice";
 import { Sidebar } from "./Sidebar";
+import { UpdateNotice } from "./UpdateNotice";
 
 function CurrentScreen({ route }: { route: Route }) {
   switch (route.name) {
@@ -55,8 +56,8 @@ function useOpenMeetingRequests(navigation: Navigation) {
  * The window's layout: the sidebar (folders and Settings) on the left, and
  * beside it the current screen with the recording bar under it. A start or
  * stop that failed outside the window is said in one line between the two,
- * so it shows on every screen without covering any of it. First run has no
- * sidebar.
+ * so it shows on every screen without covering any of it, and so is news of
+ * a new version. First run has no sidebar.
  */
 export function AppShell() {
   const navigation = useNavigation();
@@ -69,6 +70,8 @@ export function AppShell() {
       <div className={styles.screenArea}>
         <CurrentScreen route={route} />
       </div>
+      {/* Not on First run: the question waits until Mneme is set up. */}
+      {withSidebar && <UpdateNotice />}
       <RecordingErrorNotice />
       <RecordingBar />
     </div>
