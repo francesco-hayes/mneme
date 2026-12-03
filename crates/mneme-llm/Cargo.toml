@@ -1,0 +1,36 @@
+[package]
+name = "mneme-llm"
+description = "Mneme's bundled notes engine: llama.cpp on Metal, chat templates and the GGUF file check."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# No network here: models are downloaded by mneme-transcribe's downloader.
+# No dependency on mneme-enhance either; issue 042 connects the two.
+[dependencies]
+# llama.cpp bindings (issue 037). Pinned exactly; default features (openmp,
+# android-shared-stdcxx, common) are off, none is needed on macOS and openmp
+# would need libomp. `dynamic-link` builds llama.cpp and its ggml as dylibs,
+# so they keep their own ggml apart from whisper-rs's static copy. Without it
+# the link "succeeds" with duplicate-symbol warnings and llama.cpp aborts on
+# its first graph; tests/one_process.rs fails then. Its build script is
+# patched through the workspace's [patch.crates-io] (a fork, see the root Cargo.toml).
+# The crate's README warns its API can be misused into undefined behavior:
+# every call to it is in src/engine.rs.
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["metal", "dynamic-link"] }
+# Renders the model's own chat template (Jinja), so a template llama.cpp's
+# built-in matching does not know still works and `enable_thinking=false`
+# can be passed. `json` for `tojson`, `loop_controls` for `break`.
+minijinja = { version = "3.1.0", features = ["json", "loop_controls"] }
+# Python string methods (`startswith`, `split`, `strip`...) that Hugging Face
+# chat templates call.
+minijinja-contrib = { version = "3.1.0", features = ["pycompat"] }
+# `sysctlbyname("hw.memsize")` for the Mac's memory.
+libc = "0.2.191"
+
+[dev-dependencies]
+# Whisper for the one-process test (tests/one_process.rs).
+mneme-transcribe = { path = "../mneme-transcribe" }
+mneme-core = { workspace = true }
+hound = "3.5.1"
+tempfile = "3.27.0"

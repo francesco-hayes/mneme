@@ -11,11 +11,12 @@ use mneme_audio::{
     MicChoice, MicSource, PermissionStatus, SystemAudioSource, microphone_permission_status,
     request_microphone_permission, request_system_audio_permission, system_audio_permission_status,
 };
+use mneme_chat_client::{self as chat, ApiKey, KeyStore};
 use mneme_pipeline::{AudioSource, Transcriber};
 use mneme_transcribe::WhisperEngine;
 use tauri::{AppHandle, Emitter};
 
-use crate::app::{Host, PermissionKind, Result};
+use crate::app::{BundledModel, Host, ModelPlan, OpenedModel, PermissionKind, Result, ServerModel};
 use crate::dto;
 use crate::tray;
 
@@ -24,6 +25,10 @@ use crate::tray;
 pub const RECORDING_STATE_EVENT: &str = "recording-state";
 /// Event carrying a `DownloadProgress`.
 pub const DOWNLOAD_PROGRESS_EVENT: &str = "download-progress";
+/// Event carrying an `EnhanceState`.
+pub const ENHANCE_STATE_EVENT: &str = "enhance-state";
+/// Event carrying `{ meetingId, text }`: the enhanced text so far.
+pub const ENHANCE_TEXT_EVENT: &str = "enhance-text";
 
 pub struct TauriHost {
     app: AppHandle,
@@ -120,6 +125,77 @@ impl Host for TauriHost {
     fn open_privacy_settings(&self, kind: PermissionKind) -> Result<()> {
         open(&[kind.settings_url().as_ref()])
     }
+
+    fn enhance_state(&self, state: &dto::EnhanceState) {
+        if let Err(error) = self.app.emit(ENHANCE_STATE_EVENT, state.clone()) {
+            eprintln!("mneme: sending the enhancement state: {error}");
+        }
+    }
+
+    fn enhance_text(&self, text: &dto::EnhanceText) {
+        if let Err(error) = self.app.emit(ENHANCE_TEXT_EVENT, text.clone()) {
+            eprintln!("mneme: sending the enhanced text: {error}");
+        }
+    }
+
+    fn notes_keys(&self) -> &dyn KeyStore {
+        notes_keys()
+    }
+
+    /// The server adapter, or the bundled engine loaded from the model file.
+    fn open_notes_model(&self, plan: ModelPlan) -> Result<OpenedModel> {
+        match plan {
+            ModelPlan::Server(plan) => Ok(ServerModel::open(plan)),
+            ModelPlan::Bundled {
+                path,
+                context_tokens,
+            } => BundledModel::open(&path, context_tokens),
+        }
+    }
+
+    /// NSOpenPanel through `rfd`. Called off the main thread; `rfd` runs the
+    /// panel on the main thread and waits for it.
+    #[cfg(target_os = "macos")]
+    fn pick_model_file(&self) -> Option<std::path::PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Choose a notes model file")
+            .add_filter("GGUF model", &["gguf"])
+            .pick_file()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn pick_model_file(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    fn list_server_models(&self, base_url: &str, key: Option<&ApiKey>) -> Result<Vec<String>> {
+        chat::list_models(base_url, key).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn notes_keys() -> &'static dyn KeyStore {
+    &chat::Keychain
+}
+
+/// No Keychain off macOS: no key is ever saved.
+#[cfg(not(target_os = "macos"))]
+fn notes_keys() -> &'static dyn KeyStore {
+    struct NoKeys;
+    impl KeyStore for NoKeys {
+        fn read(&self, _host: &str) -> std::result::Result<Option<String>, chat::ChatError> {
+            Ok(None)
+        }
+        fn write(&self, _host: &str, _secret: &str) -> std::result::Result<(), chat::ChatError> {
+            Err(chat::ChatError::Keychain {
+                message: "API keys are only kept on macOS.".to_owned(),
+            })
+        }
+        fn delete(&self, _host: &str) -> std::result::Result<(), chat::ChatError> {
+            Ok(())
+        }
+    }
+    &NoKeys
 }
 
 /// Moves `path` to the user's Trash with `NSFileManager`, as Finder's Move

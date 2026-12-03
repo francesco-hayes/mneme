@@ -149,6 +149,7 @@ impl Store {
             model: new.model.filter(|model| !model.is_empty()),
             language: new.language.filter(|language| !language.is_empty()),
             folder: PathBuf::new(),
+            has_enhanced: false,
         };
         summary.folder = create_free_folder(&parent, &summary.expected_folder_name())?;
 

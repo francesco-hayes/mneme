@@ -1,0 +1,173 @@
+/* Where Enhance notes scrolls Settings to. */
+.anchor {
+  scroll-margin-top: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+/* Said when Enhance notes sent the user here with no source set up. */
+.callout {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-highlight);
+  font-size: var(--text-small);
+}
+
+/* One source: a radio button and its name, and its details when chosen.
+   Divided like the group's other rows. */
+.option {
+  position: relative;
+  padding: var(--space-2) var(--space-3);
+}
+
+.option + .option::before {
+  position: absolute;
+  top: 0;
+  right: var(--space-3);
+  left: var(--space-3);
+  border-top: var(--hairline) solid var(--color-separator);
+  content: "";
+}
+
+.optionLine {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.radio {
+  flex: none;
+  margin: 2px 0 0;
+}
+
+.optionText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.optionLabel {
+  line-height: var(--line-tight);
+}
+
+.optionDescription {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+/* Lined up with the name, under the radio button. */
+.detail {
+  margin: var(--space-2) 0 var(--space-1) calc(13px + var(--space-2));
+}
+
+.note {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  color: var(--color-warning);
+  font-size: var(--text-small);
+}
+
+.warning > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.file {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fileName {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+/* The server's fields: a label over each, the whole row wide. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.fieldLabel {
+  margin-top: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.fieldLabel:first-child {
+  margin-top: 0;
+}
+
+.fieldLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.field {
+  flex: none;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: var(--hairline) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.field:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 0;
+}
+
+.short {
+  flex: none;
+  width: 96px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.fieldNote {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.formButtons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* Beside a button, a field takes the rest of the line. */
+.fieldLine > .field {
+  flex: 1;
+}
+
+.fieldLine > .short {
+  flex: none;
+}
+
+.message {
+  margin-top: var(--space-2);
+}
+
+.switch {
+  margin: 0;
+}

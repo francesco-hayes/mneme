@@ -2,13 +2,15 @@
 # Local-only audit for Mneme.
 #
 # Fails (exit 1) if anything that can open a network connection is reachable
-# from the app outside the model downloader, or if the app's configuration
-# lets the webview reach a remote host. Read-only: it runs `cargo tree` with
-# `--locked --offline`, `jq` and `grep`, and writes nothing.
+# from the app outside the two crates allowed to use the network, or if the
+# app's configuration lets the webview reach a remote host. Read-only: it runs
+# `cargo tree` with `--locked --offline`, `jq` and `grep`, and writes nothing.
 #
 # The rule it enforces (prds/00-foundation.md, "Local-only rules"):
-#   - The only code allowed to open a network connection is the model
-#     downloader in crates/mneme-transcribe, and its only HTTP client is ureq.
+#   - Exactly two workspace crates may open a network connection: the model
+#     downloader in crates/mneme-transcribe and the notes server client in
+#     crates/mneme-chat-client. Each does so only through ureq. A third
+#     crate that reaches the network fails.
 #   - No updater, analytics or crash-reporting plugin.
 #   - The webview's content security policy allows nothing remote.
 #
@@ -26,12 +28,22 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# The one workspace crate allowed to reach the network, and the one client
-# crate it may use to do so. Everything on the denylist must sit behind both:
-# reachable from the app only through DOWNLOADER_CRATE, and inside that crate
-# only through HTTP_CLIENT.
-DOWNLOADER_CRATE="mneme-transcribe"
+# The workspace crates allowed to reach the network, and the one client crate
+# they may use to do so. Everything on the denylist must sit behind both:
+# reachable from the app only through one of NETWORK_CRATES, and inside that
+# crate only through HTTP_CLIENT. Each line is "crate:dir", the dir being the
+# only place in that crate's sources allowed to name a standard-library
+# socket type (check 5).
+#   mneme-transcribe   the model downloader (PRD 02)
+#   mneme-chat-client  the notes server client (PRD 07)
+NETWORK_CRATES="
+mneme-transcribe:crates/mneme-transcribe/src/models
+mneme-chat-client:crates/mneme-chat-client/src
+"
 HTTP_CLIENT="ureq"
+# The crate names, space-separated, and the dirs, one per line.
+NETWORK_CRATE_NAMES="$(echo "$NETWORK_CRATES" | awk -F: 'NF { printf "%s%s", sep, $1; sep = " " }')"
+NETWORK_DIRS="$(echo "$NETWORK_CRATES" | awk -F: 'NF { print $2 }')"
 
 # Crates that open sockets, speak a network protocol, or exist to do TLS.
 # Type-only crates are deliberately absent: Tauri itself depends on `http` and
@@ -64,7 +76,7 @@ DENY_CRATES="$(echo "$DENY_CRATES" | tr '\n' ' ')"
 EXTRA_DENY=""
 
 usage() {
-    sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -75,7 +87,7 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --list)
-            echo "Network-capable crates (denied outside $DOWNLOADER_CRATE -> $HTTP_CLIENT):"
+            echo "Network-capable crates (denied outside $NETWORK_CRATE_NAMES, each -> $HTTP_CLIENT):"
             # shellcheck disable=SC2086
             printf '  %s\n' $DENY_CRATES
             echo "Denied crate features:"
@@ -160,26 +172,44 @@ denied() {
         }' | sort -u
 }
 
-# The allowed pair must exist as named, or the checks below would be vacuous
+# The allowed crates must exist as named, or the checks below would be vacuous
 # (`cargo tree --prune` of a missing package errors, but be explicit).
 ALL="$(tree --workspace)"
-echo "$ALL" | grep -q "^$DOWNLOADER_CRATE|" || {
-    echo "error: workspace has no crate named $DOWNLOADER_CRATE; update this script." >&2
-    exit 2
-}
+EXCLUDE_ARGS=()
+ALL_PRUNE_ARGS=()
+for crate in $NETWORK_CRATE_NAMES; do
+    echo "$ALL" | grep -q "^$crate|" || {
+        echo "error: workspace has no crate named $crate; update this script." >&2
+        exit 2
+    }
+    EXCLUDE_ARGS+=(--exclude "$crate")
+    ALL_PRUNE_ARGS+=(--prune "$crate")
+done
+# `--prune` refuses a crate that is not in the selected graph, and an allowed
+# crate nothing else depends on yet is not, once excluded. Prune only the
+# allowed crates the other members actually reach.
+OTHERS="$(tree --workspace "${EXCLUDE_ARGS[@]}")"
+PRUNE_ARGS=()
+for crate in $NETWORK_CRATE_NAMES; do
+    if echo "$OTHERS" | grep -q "^$crate|"; then
+        PRUNE_ARGS+=(--prune "$crate")
+    fi
+done
 
-echo "1. Network-capable crates outside the model downloader"
-# Everything the other workspace members reach without passing through the
-# downloader crate. Features are the ones Cargo unifies for the whole
-# selection, so a `net` feature switched on anywhere shows up here.
-OUTSIDE="$(tree --workspace --exclude "$DOWNLOADER_CRATE" --prune "$DOWNLOADER_CRATE" | denied)"
+echo "1. Network-capable crates outside $NETWORK_CRATE_NAMES"
+# Everything the other workspace members reach without passing through one of
+# the allowed crates. Features are the ones Cargo unifies for the whole
+# selection, so a `net` feature switched on anywhere shows up here. A third
+# workspace crate that depends on ureq, or on any other crate on the
+# denylist, fails here.
+OUTSIDE="$(tree --workspace "${EXCLUDE_ARGS[@]}" ${PRUNE_ARGS[@]+"${PRUNE_ARGS[@]}"} | denied)"
 if [ -n "$OUTSIDE" ]; then
     while IFS= read -r hit; do
-        fail "$hit is reachable without going through $DOWNLOADER_CRATE"
+        fail "$hit is reachable without going through $NETWORK_CRATE_NAMES"
         name="${hit%% *}"
         echo "        who depends on it:"
         cargo tree --locked --offline -e normal,build --workspace \
-            --prune "$DOWNLOADER_CRATE" -i "$name" --depth 3 2>&1 | sed 's/^/          /' || true
+            "${ALL_PRUNE_ARGS[@]}" -i "$name" --depth 3 2>&1 | sed 's/^/          /' || true
     done <<EOF
 $OUTSIDE
 EOF
@@ -187,24 +217,29 @@ else
     pass "none"
 fi
 
-echo "2. Network-capable crates inside $DOWNLOADER_CRATE but not behind $HTTP_CLIENT"
-if echo "$ALL" | grep -q "^$HTTP_CLIENT|"; then
-    INSIDE="$(tree -p "$DOWNLOADER_CRATE" --prune "$HTTP_CLIENT" | denied)"
-else
-    # The client is gone; nothing in the downloader crate may be denied at all.
-    INSIDE="$(tree -p "$DOWNLOADER_CRATE" | denied)"
-fi
-if [ -n "$INSIDE" ]; then
-    while IFS= read -r hit; do
-        fail "$hit is used by $DOWNLOADER_CRATE directly, not through $HTTP_CLIENT"
-    done <<EOF
+echo "2. Network-capable crates inside $NETWORK_CRATE_NAMES but not behind $HTTP_CLIENT"
+INSIDE_OK=1
+for crate in $NETWORK_CRATE_NAMES; do
+    if echo "$ALL" | grep -q "^$HTTP_CLIENT|"; then
+        INSIDE="$(tree -p "$crate" --prune "$HTTP_CLIENT" | denied)"
+    else
+        # The client is gone; nothing in the crate may be denied at all.
+        INSIDE="$(tree -p "$crate" | denied)"
+    fi
+    if [ -n "$INSIDE" ]; then
+        INSIDE_OK=0
+        while IFS= read -r hit; do
+            fail "$hit is used by $crate directly, not through $HTTP_CLIENT"
+        done <<EOF
 $INSIDE
 EOF
-else
+    fi
+done
+if [ "$INSIDE_OK" -eq 1 ]; then
     pass "none"
 fi
 
-echo "   Network-capable crates in the whole tree (all behind $DOWNLOADER_CRATE -> $HTTP_CLIENT if 1 and 2 pass):"
+echo "   Network-capable crates in the whole tree (all behind $NETWORK_CRATE_NAMES -> $HTTP_CLIENT if 1 and 2 pass):"
 FOUND="$(echo "$ALL" | denied)"
 if [ -n "$FOUND" ]; then
     echo "$ALL" | awk -F'|' 'NR == FNR { want[$1] = 1; next } ($1 in want) { print "        " $1 " [" $2 "]" }' \
@@ -307,18 +342,21 @@ else
     pass "capabilities grant nothing remote and no network, shell or updater permission"
 fi
 
-echo "5. Sockets from the standard library, outside the downloader"
+echo "5. Sockets from the standard library, outside the network crates"
 # A dependency audit cannot see std::net, which needs no crate. This is a text
-# search of our own sources only; it does not look inside dependencies.
+# search of our own sources only; it does not look inside dependencies. The
+# allowed dirs are plain paths (letters, digits, - and /), so they can be
+# joined into a regular expression as they are.
+ALLOWED_DIRS_RE="^($(echo "$NETWORK_DIRS" | paste -s -d '|' -))/"
 STD_NET="$(grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|UnixStream|UnixListener|UnixDatagram' \
     --include='*.rs' crates/*/src src-tauri/src 2>/dev/null \
-    | grep -v "^crates/$DOWNLOADER_CRATE/src/models" || true)"
+    | grep -v -E "$ALLOWED_DIRS_RE" || true)"
 if [ -n "$STD_NET" ]; then
     while IFS= read -r line; do fail "socket type named in $line"; done <<EOF
 $STD_NET
 EOF
 else
-    pass "no socket types named in workspace sources outside crates/$DOWNLOADER_CRATE/src/models"
+    pass "no socket types named in workspace sources outside $(echo "$NETWORK_DIRS" | paste -s -d ' ' -)"
 fi
 
 echo

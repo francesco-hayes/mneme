@@ -39,6 +39,22 @@ test("navigating to a screen further back returns to it", () => {
   ]);
 });
 
+test("navigating to Settings at a section points the screen there", () => {
+  const notesModel: Route = { name: "settings", section: "notes-model" };
+  expect(
+    navigationReducer([home, settings], {
+      type: "navigate",
+      route: notesModel,
+    }),
+  ).toEqual([home, notesModel]);
+  expect(
+    navigationReducer([home, settings, meetingA], {
+      type: "navigate",
+      route: notesModel,
+    }),
+  ).toEqual([home, notesModel]);
+});
+
 test("a different meeting is a new screen", () => {
   expect(
     navigationReducer([home, meetingA], { type: "navigate", route: meetingB }),

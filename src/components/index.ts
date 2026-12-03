@@ -26,6 +26,7 @@ export {
   MoreIcon,
   NoteIcon,
   PlusIcon,
+  SparkleIcon,
   StackIcon,
   StopIcon,
   TranscriptIcon,

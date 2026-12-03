@@ -30,6 +30,21 @@
   color: var(--color-text-tertiary);
 }
 
+/* A small mark: the meeting has enhanced notes. */
+.enhanced {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: bottom;
+}
+
+.enhanced > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--color-text);
+}
+
 .live {
   display: inline-flex;
   align-items: center;

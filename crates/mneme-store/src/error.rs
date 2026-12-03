@@ -23,8 +23,8 @@ pub enum Error {
         source: io::Error,
     },
 
-    /// The `notes.md` at `path` has no frontmatter, or frontmatter this crate
-    /// cannot read.
+    /// The `notes.md` or `enhanced.md` at `path` has no frontmatter, or
+    /// frontmatter this crate cannot read.
     #[error("{}: {source}", path.display())]
     Frontmatter {
         path: PathBuf,
@@ -70,6 +70,17 @@ pub enum Error {
     /// recording. Nothing was changed.
     #[error("meeting {id} is being recorded")]
     Recording { id: MeetingId },
+
+    /// The meeting has no `enhanced.md`, so there are no enhanced notes to
+    /// save an edit to. Nothing was changed.
+    #[error("meeting {id} has no enhanced notes")]
+    NoEnhancedNotes { id: MeetingId },
+
+    /// The meeting's enhanced notes were edited (`edited: true`), or cannot
+    /// be read to tell, and the new ones were not allowed to replace them.
+    /// Nothing was changed.
+    #[error("the enhanced notes of meeting {id} were edited and would be replaced")]
+    EnhancedEdited { id: MeetingId },
 
     /// No collection (folder of meetings) with this name is in the root.
     #[error("no folder named \"{name}\"")]

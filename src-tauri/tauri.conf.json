@@ -49,7 +49,15 @@
     ],
     "macOS": {
       "minimumSystemVersion": "14.4",
-      "entitlements": "Entitlements.plist"
+      "entitlements": "Entitlements.plist",
+      "frameworks": [
+        "frameworks/libllama.0.dylib",
+        "frameworks/libllama-common.0.dylib",
+        "frameworks/libggml.0.dylib",
+        "frameworks/libggml-base.0.dylib",
+        "frameworks/libggml-cpu.0.dylib",
+        "frameworks/libggml-metal.0.dylib"
+      ]
     }
   }
 }

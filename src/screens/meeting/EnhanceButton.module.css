@@ -1,0 +1,41 @@
+.wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Why the button is off, or that the result is out of date: a quiet word
+   before the button. */
+.note {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+.note[data-kind="outOfDate"] {
+  color: var(--color-warning);
+}
+
+.wrap svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+/* A narrow window has no room for the words beside the title: the button is
+   its icon, the note and the label are left to screen readers and the
+   tooltip, and an out-of-date result tints the icon instead. */
+@media (max-width: 900px) {
+  .note,
+  .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .wrap[data-out-of-date] svg {
+    color: var(--color-warning);
+  }
+}

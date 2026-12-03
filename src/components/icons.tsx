@@ -178,3 +178,13 @@ export function InboxIcon() {
     </Icon>
   );
 }
+
+/** A four-pointed star with a small one beside it: notes made better. */
+export function SparkleIcon() {
+  return (
+    <Icon>
+      <path d="M7 2.5 8.2 5.8 11.5 7 8.2 8.2 7 11.5 5.8 8.2 2.5 7 5.8 5.8Z" />
+      <path d="M12 10.5v3M10.5 12h3" strokeWidth="1.25" />
+    </Icon>
+  );
+}

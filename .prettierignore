@@ -15,3 +15,8 @@ mneme-scope.md
 
 # The API contract is kept character for character as written in prds/05-ui.md
 src/lib/api/types.ts
+
+# Agent worktrees and local spike output (gitignored)
+.claude/worktrees
+spikes/*/out
+spikes/*/target

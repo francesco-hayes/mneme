@@ -42,6 +42,14 @@ Statuses: `todo`, `in progress`, `done`, `blocked`, `paused` (stopped part-way o
 | [034](034-title-from-heading.md) | Meeting title follows the first `#` heading in the notes | 04, 05 | store, app, ui | 033 | done | open |
 | [035](035-github-release-workflow.md) | A new version on main builds the Mac download into a draft release | 06 | release | 025 | done | open |
 | [036](036-meeting-collections.md) | Folders of meetings: start in, move to, rename, delete | 04, 05 | store, app, ui | 035 | done | open |
+| [037](037-llm-spike.md) | Spike: llama.cpp beside whisper.cpp, the small-tier model, speed and memory | 07 | spike | — | in progress | open |
+| [038](038-bundled-notes-engine.md) | Bundled notes engine (llama.cpp as dylibs), Mneme's list and the model file check | 07 | llm | 037 | done | open |
+| [039](039-notes-server-client.md) | Notes server client and the new local-only rules | 07, 00 | chat | — | done | open |
+| [040](040-enhance-crate.md) | `mneme-enhance`: timeline matching, prompt building, long meetings | 07 | enhance | — | done | — |
+| [041](041-enhanced-storage.md) | Storage for enhanced notes, out-of-date check, title from the suggestion | 07, 04 | store | — | done | open |
+| [042](042-enhance-in-app.md) | Enhance in the app: run, cancel, run rules, commands and events | 07, 06 | app | 039, 040, 041, 043; 038 for bundled sources | done | open |
+| [043](043-enhance-ui.md) | Enhanced notes in the UI, against the mock first | 07, 05 | ui | — | done | — |
+| [044](044-prompt-tuning.md) | Prompt tuning on real meetings and fixed test transcripts | 07 | enhance | 042 | todo | open |
 
 ## Lanes
 
@@ -57,6 +65,14 @@ Issues in one lane run one after another because they share files. Different lan
 | pipeline | `crates/mneme-pipeline/` | 009 |
 | app | `src-tauri/`, `src/lib/api/tauri.ts` | 021 → 022 → 023 → 024 |
 | release | `scripts/`, `docs/`, root `README.md`, new overlay config files in `src-tauri/` | 025, alongside 022–024 |
+| spike | `spikes/037-llm/` (outside the workspace) | 037 |
+| llm | `crates/mneme-llm/`, notes-model additions in `crates/mneme-transcribe/src/models/` | 038 |
+| chat | `crates/mneme-chat-client/`, `scripts/audit-local-only.sh`, the local-only rules in `README.md`, PRD 00 and `docs/release.md` | 039 |
+| enhance | `crates/mneme-enhance/` | 040 → 044 |
+
+### Enhanced notes (037–044)
+
+037, 039, 040, 041 and 043 own different files and can run at the same time; 038 waits for 037's linking result, 042 for 039–041 and 043's contract types, and 044 for 042. The one file they share is the root `Cargo.toml`, where 038, 039 and 040 each add one `members` line (and `Cargo.lock` changes with it): merge by hand. No issue but 039 changes the network rules.
 
 ## Rules for whoever implements an issue
 

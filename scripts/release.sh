@@ -211,6 +211,50 @@ else
     echo "  (then: confirm the authority is Developer ID Application and the hardened runtime flag is set)"
 fi
 
+# --- 3b. Check the bundled dylibs --------------------------------------------
+# llama.cpp's six dylibs (the bundled notes engine, issue 042) sit in
+# Contents/Frameworks and are loaded by @rpath. Each must be signed by the
+# same Developer ID team as the app, or Gatekeeper and the notary refuse it.
+echo
+echo "3b. Check the signatures of the bundled dylibs"
+FRAMEWORKS="$APP/Contents/Frameworks"
+LLAMA_DYLIBS="libllama.0.dylib libllama-common.0.dylib libggml.0.dylib libggml-base.0.dylib libggml-cpu.0.dylib libggml-metal.0.dylib"
+for lib in $LLAMA_DYLIBS; do
+    run codesign --verify --strict --verbose=2 "$FRAMEWORKS/$lib"
+done
+if [ "$DRY_RUN" -eq 0 ]; then
+    team_of() {
+        codesign --display --verbose=4 "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p'
+    }
+    APP_TEAM="$(team_of "$APP")"
+    if [ -z "$APP_TEAM" ] || [ "$APP_TEAM" = "not set" ]; then
+        echo "error: $APP has no team identifier in its signature." >&2
+        exit 1
+    fi
+    for lib in $LLAMA_DYLIBS; do
+        LIB_SIGNATURE="$(codesign --display --verbose=4 "$FRAMEWORKS/$lib" 2>&1)"
+        echo "$LIB_SIGNATURE" | grep -q "^Authority=Developer ID Application:" || {
+            echo "error: $lib is not signed with a Developer ID Application certificate." >&2
+            exit 1
+        }
+        [ "$(team_of "$FRAMEWORKS/$lib")" = "$APP_TEAM" ] || {
+            echo "error: $lib is signed by another team than the app ($APP_TEAM)." >&2
+            exit 1
+        }
+    done
+    # Nothing else unexpected came along.
+    EXTRA="$(find "$FRAMEWORKS" -maxdepth 1 -name '*.dylib' -exec basename {} \; | sort)"
+    WANT="$(echo "$LLAMA_DYLIBS" | tr ' ' '\n' | sort)"
+    [ "$EXTRA" = "$WANT" ] || {
+        echo "error: Contents/Frameworks holds other dylibs than llama.cpp's six:" >&2
+        echo "$EXTRA" >&2
+        exit 1
+    }
+    echo "  ok: the six dylibs are signed by team $APP_TEAM"
+else
+    echo "  (then: confirm each is signed by Developer ID Application with the app's team identifier, and no other dylib is there)"
+fi
+
 # --- 4. Notarize -------------------------------------------------------------
 echo
 echo "4. Notarize (uploads the app to Apple and waits for the verdict)"

@@ -14,6 +14,7 @@ use super::download::{
     self, CancelToken, DownloadProgress, DownloadState, NetPolicy, PART_SUFFIX, Reporter,
 };
 use super::error::ModelError;
+use super::notes_catalog::{NotesModelSpec, notes_catalog};
 
 /// Free space a download must leave on the disk, on top of the model
 /// itself: room for the meetings, the system and other apps, so that a model
@@ -94,6 +95,27 @@ impl ModelStore {
         catalog: Vec<ModelSpec>,
     ) -> Result<Self, ModelError> {
         Self::open_with_policy(dir.as_ref(), catalog, NetPolicy::PRODUCTION)
+    }
+
+    /// Opens the notes models folder `dir` with the built-in
+    /// [`notes_catalog`](super::notes_catalog): the same downloads, progress,
+    /// checksum, delete and cancel as the Whisper models, for GGUF files.
+    ///
+    /// Give it a folder of its own, not the Whisper models folder: opening a
+    /// store deletes every `.part` file in its folder, so two stores on one
+    /// folder would break each other's downloads. Ids in this store are the
+    /// notes catalog's ([`NotesModelSpec::id`]).
+    pub fn open_notes(dir: impl AsRef<Path>) -> Result<Self, ModelError> {
+        Self::open_notes_with_policy(dir.as_ref(), notes_catalog(), NetPolicy::PRODUCTION)
+    }
+
+    pub(crate) fn open_notes_with_policy(
+        dir: &Path,
+        catalog: &[NotesModelSpec],
+        policy: NetPolicy,
+    ) -> Result<Self, ModelError> {
+        let specs = catalog.iter().map(NotesModelSpec::download_spec).collect();
+        Self::open_with_policy(dir, specs, policy)
     }
 
     pub(crate) fn open_with_policy(

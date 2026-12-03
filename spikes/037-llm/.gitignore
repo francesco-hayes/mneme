@@ -1,0 +1,5 @@
+# Spike output holds real meeting content and downloaded models: never commit.
+/out/
+/models/
+*.log
+/meetings.local

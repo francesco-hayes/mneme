@@ -12,7 +12,7 @@ What that report does not tell us, because the details were not recorded: whethe
 
 1. **Forced quit mid-meeting, then relaunch.** The meeting should come back marked as interrupted with its transcript. Recovery is tested with a killed child process only. Not yet checked (noted 2026-11-18).
 2. **The error message for a failed start from the menu bar or the shortcut.** Fixed in issue 027 (2026-11-18): the window now shows "Could not start recording: …" on any screen. Not yet seen in the real app. To check: turn off Mneme's microphone access in System Settings, choose Start Recording from the menu bar icon, and the window should open with the reason. Turn access back on afterwards.
-3. **A real call with headphones,** if the first meeting was not one: only Me in the mic lines, only the other side in the Them lines.
+3. **A real call with headphones,** if the first meeting was not one: only Me in the mic lines, only the other side in the Them lines. Seen 2026-11-25 (issue 037): of four real meetings, three show no bleed, and one (2026-11-23, 17 minutes) has heavy bleed, about a third of its lines repeated as both Me and Them within seconds, which looks like a call without headphones. Not confirmed with Francesco how each was recorded.
 4. **System audio edge cases:** capture through silence, excluding Mneme's own sound, following an output device change mid-meeting, a long meeting.
 5. **The visual checklist,** for anything not already looked at: the editor (in a shadow root) styled and typing, selection and copy/paste, the top bar under the title bar, the accent color, `<progress>` bars and radio buttons, Shift-Command-T toggling the transcript, the menu bar icon and timer.
 

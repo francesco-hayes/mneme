@@ -12,7 +12,7 @@ Every other area needs a place to live, shared types to agree on, and a rule set
 - A Cargo workspace where each area is its own crate and can be built and tested alone.
 - Shared types defined once, so audio, transcription, storage and the pipeline agree on them.
 - A typed frontend API module with a mock, so the UI does not wait for the backend.
-- Local-only by construction: no telemetry, no network at runtime except model downloads.
+- Local-only by construction: no telemetry, and nothing leaves the machine unless you point Mneme at a server. No network at runtime except model downloads and a notes server the user saved (PRD 07).
 
 ## Non-goals
 
@@ -54,7 +54,7 @@ The UI imports one `api` object. Two implementations exist: a mock with in-memor
 ### Local-only rules
 
 - No analytics, crash reporting or update checks.
-- The only code allowed to open a network connection is the model downloader in `mneme-transcribe`.
+- Nothing leaves the machine unless you point Mneme at a server. Exactly two crates may open a network connection, each only through `ureq`: the model downloader in `mneme-transcribe`, and the notes server client in `mneme-chat-client` (PRD 07, issue 039). The client connects only when called with a server saved in Settings, so the default app still works with Wi-Fi off. `scripts/audit-local-only.sh` fails if a third crate reaches the network.
 - Tauri content security policy blocks remote scripts, styles and connections from the webview.
 - MIT license file at the root.
 

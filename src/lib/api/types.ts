@@ -2,20 +2,33 @@
 // Apart from `export` on each declaration, the lines below are the PRD's code
 // block character for character, so this file is excluded from Prettier.
 // A change to the contract is made here first and noted in the issue that needed it.
+// The enhanced-notes additions are prds/07-enhanced-notes.md's block, merged in
+// by issue 043, which also added `EnhancedNotes` and `getModelFile`.
 
 export type MeetingStatus = 'recording' | 'complete' | 'interrupted';
 export type Permission = 'granted' | 'denied' | 'undetermined';
 
-export interface MeetingSummary { id: string; title: string; startedAt: string; durationSecs: number | null; status: MeetingStatus; collection: string | null }
-export interface Meeting extends MeetingSummary { notes: string; transcriptLineCount: number; folderPath: string }
+export interface MeetingSummary { id: string; title: string; startedAt: string; durationSecs: number | null; status: MeetingStatus; collection: string | null; hasEnhanced: boolean }
+export interface Meeting extends MeetingSummary { notes: string; transcriptLineCount: number; folderPath: string; enhanced: EnhanceStatus }
 export interface TranscriptLine { t: string; speaker: 'Me' | 'Them'; text: string }
 export interface ModelInfo { id: string; name: string; sizeBytes: number; note: string; englishOnly: boolean; installed: boolean }
 export interface DownloadProgress { modelId: string; receivedBytes: number; totalBytes: number; state: 'downloading' | 'verifying' | 'done' | 'cancelled' | 'error'; error?: string }
-export interface Settings { defaultModelId: string | null; language: string; globalShortcut: string | null; spellcheck: boolean; microphoneId: string | null }
+export interface Settings { defaultModelId: string | null; language: string; globalShortcut: string | null; spellcheck: boolean; microphoneId: string | null; notesSource: NotesSource | null; autoEnhance: boolean; approvedHosts: string[] }
 export interface RecordingState { status: 'idle' | 'recording' | 'stopping'; meetingId: string | null; elapsedSecs: number; modelId: string | null; warning: string | null; starting: boolean }
 export interface Permissions { microphone: Permission; systemAudio: Permission }
 export interface Microphone { id: string; name: string; isDefault: boolean }
 export interface RecordingError { action: 'start' | 'stop'; message: string }
+
+export type NotesSource =
+  | { kind: 'list'; modelId: string }
+  | { kind: 'file'; path: string }
+  | { kind: 'server'; baseUrl: string; model: string; contextTokens: number; hasApiKey: boolean };
+
+export type EnhanceStatus = 'none' | 'running' | 'done' | 'outOfDate' | 'error';
+export interface EnhanceState { meetingId: string; status: EnhanceStatus; elapsedSecs: number; section?: { index: number; count: number }; error?: string }
+export interface EnhancedNotes { text: string; source: NotesSource['kind']; model: string; ranOn: string; generatedAt: string; edited: boolean }
+export interface NotesModelInfo extends ModelInfo { tier: 'small' | 'standard' | 'large'; license: string; recommended: boolean; tooLarge: boolean }
+export interface ModelFileInfo { path: string; name: string; sizeBytes: number; contextTokens: number; tooLarge: boolean }
 
 export interface Api {
   listMeetings(): Promise<MeetingSummary[]>;
@@ -46,4 +59,16 @@ export interface Api {
   listMicrophones(): Promise<Microphone[]>;
   getPermissions(): Promise<Permissions>;
   requestPermission(kind: 'microphone' | 'systemAudio'): Promise<Permission>;
+  enhanceMeeting(id: string, replaceEdited?: boolean): Promise<void>; // rejects with 'needsHostApproval' for an unapproved host, 'needsReplaceConfirm' for edited enhanced notes
+  approveHost(host: string): Promise<void>;
+  cancelEnhance(): Promise<void>;
+  getEnhancedNotes(id: string): Promise<EnhancedNotes | null>;
+  saveEnhancedNotes(id: string, text: string): Promise<void>;
+  onEnhanceState(cb: (s: EnhanceState) => void): () => void;
+  onEnhanceText(cb: (e: { meetingId: string; text: string }) => void): () => void; // the full text so far
+  listNotesModels(): Promise<NotesModelInfo[]>; // downloads reuse the existing download calls and progress event
+  chooseModelFile(): Promise<ModelFileInfo | null>;
+  getModelFile(path: string): Promise<ModelFileInfo | null>; // null when no file is at the path
+  testNotesServer(baseUrl: string, apiKey?: string): Promise<{ models: string[] }>;
+  setNotesServerKey(apiKey: string | null): Promise<void>; // Keychain
 }

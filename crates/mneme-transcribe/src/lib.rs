@@ -9,6 +9,8 @@
 //! - [`ModelStore`] lists the Whisper models of the [`catalog`], downloads
 //!   and verifies the ones the user picks, and deletes them. Its downloader
 //!   is the only code in the app that uses the network.
+//! - [`notes_catalog`] lists the notes models (GGUF) the same downloader
+//!   fetches for the bundled notes engine; see [`ModelStore::open_notes`].
 //!
 //! Two development binaries come with the crate: `mneme-bench` times a
 //! model on a WAV file (results in `docs/benchmarks.md`), and `mneme-models`
@@ -61,8 +63,8 @@ pub use chunker::{Chunk, Chunker, ChunkerConfig, ChunkerStats};
 pub use fake::{FakeCall, FakeTranscriber};
 pub use models::{
     DOWNLOAD_SPACE_MARGIN, DownloadHandle, DownloadProgress, DownloadState, MODEL_HOST,
-    MODEL_REPOSITORY, MODEL_REVISION, ModelError, ModelInfo, ModelSpec, ModelStore, catalog,
-    find_model, installed_model_path,
+    MODEL_REPOSITORY, MODEL_REVISION, ModelError, ModelInfo, ModelSpec, ModelStore, NotesModelSpec,
+    NotesTier, catalog, find_model, find_notes_model, installed_model_path, notes_catalog,
 };
 pub use transcriber::{
     Language, ParseLanguageError, TextSpan, TranscribeError, Transcriber, duration_ms,

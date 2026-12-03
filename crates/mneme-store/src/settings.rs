@@ -15,14 +15,27 @@
 //!   "language": "en",
 //!   "meetingsRoot": "/Users/ana/Notes/Meetings",
 //!   "microphoneId": "coreaudio:BuiltInMicrophoneDevice",
-//!   "spellcheck": true
+//!   "spellcheck": true,
+//!   "notesSource": {
+//!     "kind": "server",
+//!     "baseUrl": "http://localhost:1234",
+//!     "model": "qwen3.5-4b",
+//!     "contextTokens": 32768
+//!   },
+//!   "autoEnhance": false,
+//!   "approvedHosts": ["notes.example.com"]
 //! }
 //! ```
 //!
 //! The file holds only what was set. A key that is missing, `null` or an
 //! empty string means "not set", and the setting has its default: no default
 //! model, language `en`, no shortcut, the meetings root the app passed in,
-//! the system default microphone, spellcheck off.
+//! the system default microphone, spellcheck off, no notes source, no
+//! automatic enhancement, no approved hosts. So a file written before a
+//! setting existed reads as that setting's default.
+//!
+//! A server's API key is never in this file: [`NotesSource`] has no field
+//! for one, and a key sent along with a source is dropped.
 //! The default root is never written to the file, so it follows the app (a
 //! home folder that moved, say) until the user picks a root of their own.
 //!
@@ -38,7 +51,7 @@
 //! | --- | --- | --- |
 //! | is missing | defaults | still missing: opening never creates it |
 //! | is not JSON, is not a JSON object, is empty, or cannot be read | defaults | moved to `settings.json.bad` |
-//! | is an object with a known key of the wrong type, or a relative `meetingsRoot` | that one setting has its default, the others are kept | untouched |
+//! | is an object with a known key of the wrong type, a relative `meetingsRoot`, or a `notesSource` that cannot be used | that one setting has its default, the others are kept | untouched |
 //!
 //! Each of the last two is reported as a [`SettingsWarning`] by
 //! [`SettingsStore::open`], for the app to log.
@@ -70,6 +83,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
+use crate::enhanced::NotesSourceKind;
 use crate::error::{Error, Result};
 use crate::safe_write::{is_temp_file_of, safe_write, sync_dir};
 
@@ -85,6 +99,9 @@ const KEY_GLOBAL_SHORTCUT: &str = "globalShortcut";
 const KEY_MEETINGS_ROOT: &str = "meetingsRoot";
 const KEY_SPELLCHECK: &str = "spellcheck";
 const KEY_MICROPHONE_ID: &str = "microphoneId";
+const KEY_NOTES_SOURCE: &str = "notesSource";
+const KEY_AUTO_ENHANCE: &str = "autoEnhance";
+const KEY_APPROVED_HOSTS: &str = "approvedHosts";
 
 /// How many names are tried for a file moved aside: `.bad`, then `.bad.2`
 /// to `.bad.999`.
@@ -94,7 +111,10 @@ const MAX_BAD_FILES: u32 = 999;
 ///
 /// Serializes with the field names of the frontend contract
 /// (`defaultModelId`, `language`, `globalShortcut`, `spellcheck`,
-/// `microphoneId`) plus `meetingsRoot`, which the contract does not have.
+/// `microphoneId`, `notesSource`, `autoEnhance`, `approvedHosts`) plus
+/// `meetingsRoot`, which the contract does not have. The contract's
+/// `notesSource` of a server also has `hasApiKey`, which this crate cannot
+/// know: the key is in the Keychain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -118,6 +138,75 @@ pub struct Settings {
     /// system default. Any text: a device that is not connected is stood
     /// in for by the default when a meeting records.
     pub microphone_id: Option<String>,
+    /// Where enhanced notes are made. `None` until the user sets one up.
+    pub notes_source: Option<NotesSource>,
+    /// Whether a meeting is enhanced on its own after Stop. Off by default.
+    pub auto_enhance: bool,
+    /// The hosts the user agreed to send meetings to, in the order they
+    /// were approved. Each is trimmed and lowercase, and appears once.
+    /// Empty by default.
+    pub approved_hosts: Vec<String>,
+}
+
+/// Where enhanced notes are made (PRD 07): one of three kinds.
+///
+/// In JSON it is an object with a `kind` and camelCase fields, as in the
+/// frontend contract:
+///
+/// ```
+/// use mneme_store::NotesSource;
+///
+/// let source: NotesSource = serde_json::from_str(
+///     r#"{"kind": "server", "baseUrl": "http://localhost:1234", "model": "m", "contextTokens": 8192}"#,
+/// )
+/// .unwrap();
+/// assert_eq!(
+///     source,
+///     NotesSource::Server {
+///         base_url: "http://localhost:1234".to_owned(),
+///         model: "m".to_owned(),
+///         context_tokens: 8192,
+///     }
+/// );
+/// ```
+///
+/// There is no field for a server's API key. Fields the type does not have,
+/// such as the contract's `hasApiKey` or an `apiKey`, are dropped when one
+/// is read, so a key can never reach `settings.json` through here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum NotesSource {
+    /// A model from Mneme's list, by its catalog id.
+    List { model_id: String },
+    /// A `.gguf` file used where it is. An absolute path that is valid
+    /// UTF-8.
+    File { path: PathBuf },
+    /// A server with the OpenAI-style chat API.
+    Server {
+        /// The base URL as the user typed it, trimmed. Whether it can be
+        /// used (HTTPS, a private address) is for the server client to say.
+        base_url: String,
+        /// The server's name for the model.
+        model: String,
+        /// The context size in tokens. More than zero.
+        context_tokens: u32,
+    },
+}
+
+impl NotesSource {
+    /// Which of the three kinds this is: the `source` key of the
+    /// `enhanced.md` it makes.
+    pub fn kind(&self) -> NotesSourceKind {
+        match self {
+            Self::List { .. } => NotesSourceKind::List,
+            Self::File { .. } => NotesSourceKind::File,
+            Self::Server { .. } => NotesSourceKind::Server,
+        }
+    }
 }
 
 /// What a [`SettingsPatch`] does to one setting.
@@ -133,7 +222,8 @@ pub enum Patch<T> {
     #[default]
     Keep,
     /// Back to "not set": no default model, no shortcut, language `en`,
-    /// the default meetings root, spellcheck off, the default microphone.
+    /// the default meetings root, spellcheck off, the default microphone,
+    /// no notes source, no automatic enhancement, no approved hosts.
     Clear,
     /// Set it to this value.
     Set(T),
@@ -185,6 +275,19 @@ pub struct SettingsPatch {
     pub spellcheck: Patch<bool>,
     #[serde(default)]
     pub microphone_id: Patch<String>,
+    /// Text in it is trimmed, and must then not be empty; a file path must
+    /// be absolute and UTF-8, and a context size more than zero. Otherwise
+    /// the update fails with [`Error::InvalidSetting`].
+    #[serde(default)]
+    pub notes_source: Patch<NotesSource>,
+    #[serde(default)]
+    pub auto_enhance: Patch<bool>,
+    /// Replaces the whole list. Each host is trimmed and made lowercase;
+    /// empty ones and repeats are dropped, and an empty list counts as
+    /// [`Patch::Clear`]. To add one host, use
+    /// [`SettingsStore::approve_host`].
+    #[serde(default)]
+    pub approved_hosts: Patch<Vec<String>>,
 }
 
 /// Something [`SettingsStore::open`] found wrong with the file. None of
@@ -398,9 +501,37 @@ impl SettingsStore {
     ///   aside fails: the move is tried again first, and the save happens
     ///   only once it worked.
     pub fn update(&self, patch: &SettingsPatch) -> Result<Settings> {
+        self.change(|document| apply(document, patch))
+    }
+
+    /// Adds `host` to [`Settings::approved_hosts`] and saves, as
+    /// [`update`](Self::update) does. The host is trimmed and made
+    /// lowercase; one already in the list changes nothing.
+    ///
+    /// Fails with [`Error::InvalidSetting`] for a host with no text, and
+    /// otherwise as [`update`](Self::update) does.
+    pub fn approve_host(&self, host: &str) -> Result<Settings> {
+        let host = normalize_host(host);
+        if host.is_empty() {
+            return Err(Error::InvalidSetting {
+                key: KEY_APPROVED_HOSTS,
+                reason: "the host is empty".to_owned(),
+            });
+        }
+        self.change(|document| {
+            let mut hosts = hosts_of(document, &mut Vec::new());
+            hosts.push(host);
+            put_hosts(document, hosts);
+            Ok(())
+        })
+    }
+
+    /// Applies `edit` to a copy of the document, saves it if it changed,
+    /// and returns the settings now in effect. Nothing changes on error.
+    fn change(&self, edit: impl FnOnce(&mut Map<String, Value>) -> Result<()>) -> Result<Settings> {
         let mut state = self.lock();
         let mut document = state.document.clone();
-        apply(&mut document, patch)?;
+        edit(&mut document)?;
         if document == state.document {
             return Ok(state.settings.clone());
         }
@@ -489,7 +620,132 @@ fn read_settings(
         meetings_root,
         spellcheck: bool_of(document, KEY_SPELLCHECK, warnings).unwrap_or(false),
         microphone_id: text_of(document, KEY_MICROPHONE_ID, true, warnings),
+        notes_source: notes_source_of(document, warnings),
+        auto_enhance: bool_of(document, KEY_AUTO_ENHANCE, warnings).unwrap_or(false),
+        approved_hosts: hosts_of(document, warnings),
     }
+}
+
+/// The notes source in the document, or `None` when it is missing or
+/// `null`. A value that is not a usable source is not set either, and is a
+/// warning.
+fn notes_source_of(
+    document: &Map<String, Value>,
+    warnings: &mut Vec<SettingsWarning>,
+) -> Option<NotesSource> {
+    let value = match document.get(KEY_NOTES_SOURCE) {
+        None | Some(Value::Null) => return None,
+        Some(value) => value,
+    };
+    let checked = serde_json::from_value::<NotesSource>(value.clone())
+        .map_err(|err| format!("is not a notes source ({err})"))
+        .and_then(check_notes_source);
+    match checked {
+        Ok(source) => Some(source),
+        Err(reason) => {
+            warnings.push(SettingsWarning::InvalidValue {
+                key: KEY_NOTES_SOURCE,
+                reason,
+            });
+            None
+        }
+    }
+}
+
+/// The approved hosts in the document, tidied as
+/// [`SettingsPatch::approved_hosts`] says. A value that is not a list of
+/// text is a warning, and no host is approved.
+fn hosts_of(document: &Map<String, Value>, warnings: &mut Vec<SettingsWarning>) -> Vec<String> {
+    let items = match document.get(KEY_APPROVED_HOSTS) {
+        None | Some(Value::Null) => return Vec::new(),
+        Some(Value::Array(items)) => items,
+        Some(other) => {
+            warnings.push(SettingsWarning::InvalidValue {
+                key: KEY_APPROVED_HOSTS,
+                reason: format!("is {}, not a list of hosts", kind_of(other)),
+            });
+            return Vec::new();
+        }
+    };
+    let mut hosts = Vec::with_capacity(items.len());
+    for item in items {
+        match item {
+            Value::String(host) => hosts.push(host.clone()),
+            other => {
+                warnings.push(SettingsWarning::InvalidValue {
+                    key: KEY_APPROVED_HOSTS,
+                    reason: format!("holds {}, not a host", kind_of(other)),
+                });
+                return Vec::new();
+            }
+        }
+    }
+    tidy_hosts(hosts)
+}
+
+/// Writes a list of hosts, tidied; an empty list removes the key.
+fn put_hosts(document: &mut Map<String, Value>, hosts: Vec<String>) {
+    let hosts = tidy_hosts(hosts);
+    if hosts.is_empty() {
+        document.remove(KEY_APPROVED_HOSTS);
+    } else {
+        let list = hosts.into_iter().map(Value::String).collect();
+        document.insert(KEY_APPROVED_HOSTS.to_owned(), Value::Array(list));
+    }
+}
+
+/// Trimmed, lowercase, without empty ones and repeats, in first-seen order.
+fn tidy_hosts(hosts: Vec<String>) -> Vec<String> {
+    let mut tidy: Vec<String> = Vec::with_capacity(hosts.len());
+    for host in hosts {
+        let host = normalize_host(&host);
+        if !host.is_empty() && !tidy.contains(&host) {
+            tidy.push(host);
+        }
+    }
+    tidy
+}
+
+fn normalize_host(host: &str) -> String {
+    host.trim().to_lowercase()
+}
+
+/// Checks a notes source and returns it tidied: text trimmed. The error
+/// completes "setting `notesSource` ...".
+fn check_notes_source(source: NotesSource) -> Result<NotesSource, String> {
+    let required = |field: &str, text: &str| {
+        let text = text.trim();
+        if text.is_empty() {
+            Err(format!("has an empty `{field}`"))
+        } else {
+            Ok(text.to_owned())
+        }
+    };
+    Ok(match source {
+        NotesSource::List { model_id } => NotesSource::List {
+            model_id: required("modelId", &model_id)?,
+        },
+        NotesSource::File { path } => {
+            let text = check_root(&path).map_err(|reason| format!("has a `path` that {reason}"))?;
+            NotesSource::File {
+                path: PathBuf::from(text),
+            }
+        }
+        NotesSource::Server {
+            base_url,
+            model,
+            context_tokens,
+        } => {
+            if context_tokens == 0 {
+                return Err("has a `contextTokens` of 0".to_owned());
+            }
+            NotesSource::Server {
+                base_url: required("baseUrl", &base_url)?,
+                model: required("model", &model)?,
+                context_tokens,
+            }
+        }
+    })
 }
 
 /// The boolean under `key`, or `None` when it is missing or `null`. A value
@@ -551,6 +807,19 @@ fn kind_of(value: &Value) -> &'static str {
 /// Changes the keys of `document` that `patch` names.
 fn apply(document: &mut Map<String, Value>, patch: &SettingsPatch) -> Result<()> {
     // Validate before the first change, though the caller works on a copy.
+    let notes_source = match &patch.notes_source {
+        Patch::Keep => Patch::Keep,
+        Patch::Clear => Patch::Clear,
+        Patch::Set(source) => match check_notes_source(source.clone()) {
+            Ok(source) => Patch::Set(source),
+            Err(reason) => {
+                return Err(Error::InvalidSetting {
+                    key: KEY_NOTES_SOURCE,
+                    reason,
+                });
+            }
+        },
+    };
     let meetings_root = match &patch.meetings_root {
         Patch::Keep => Patch::Keep,
         Patch::Clear => Patch::Clear,
@@ -586,14 +855,39 @@ fn apply(document: &mut Map<String, Value>, patch: &SettingsPatch) -> Result<()>
     put(KEY_GLOBAL_SHORTCUT, trimmed(&patch.global_shortcut));
     put(KEY_MEETINGS_ROOT, meetings_root);
     put(KEY_MICROPHONE_ID, trimmed(&patch.microphone_id));
-    match patch.spellcheck {
+    for (key, change) in [
+        (KEY_SPELLCHECK, patch.spellcheck),
+        (KEY_AUTO_ENHANCE, patch.auto_enhance),
+    ] {
+        match change {
+            Patch::Keep => {}
+            Patch::Clear => {
+                document.remove(key);
+            }
+            Patch::Set(on) => {
+                document.insert(key.to_owned(), Value::Bool(on));
+            }
+        }
+    }
+    match notes_source {
         Patch::Keep => {}
         Patch::Clear => {
-            document.remove(KEY_SPELLCHECK);
+            document.remove(KEY_NOTES_SOURCE);
         }
-        Patch::Set(on) => {
-            document.insert(KEY_SPELLCHECK.to_owned(), Value::Bool(on));
+        Patch::Set(source) => {
+            let value = serde_json::to_value(&source).map_err(|err| Error::InvalidSetting {
+                key: KEY_NOTES_SOURCE,
+                reason: err.to_string(),
+            })?;
+            document.insert(KEY_NOTES_SOURCE.to_owned(), value);
         }
+    }
+    match &patch.approved_hosts {
+        Patch::Keep => {}
+        Patch::Clear => {
+            document.remove(KEY_APPROVED_HOSTS);
+        }
+        Patch::Set(hosts) => put_hosts(document, hosts.clone()),
     }
     Ok(())
 }

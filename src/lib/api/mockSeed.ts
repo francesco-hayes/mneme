@@ -1,6 +1,25 @@
 // Seed data for the mock API. Nothing here is read by the real app.
 
-import type { MeetingStatus, ModelInfo, TranscriptLine } from "./types";
+import type {
+  EnhancedNotes,
+  MeetingStatus,
+  ModelInfo,
+  NotesModelInfo,
+  TranscriptLine,
+} from "./types";
+
+/** Enhanced notes a seed meeting starts with. */
+export interface MockEnhancedSeed extends Pick<
+  EnhancedNotes,
+  "text" | "source" | "model" | "ranOn"
+> {
+  /** Default: false. */
+  edited?: boolean;
+  /** Made from notes or a transcript that have changed since. Default: false. */
+  outOfDate?: boolean;
+  /** ISO 8601. Default: the meeting's start. */
+  generatedAt?: string;
+}
 
 /** A meeting as the mock stores it. The line count and folder path are derived. */
 export interface MockMeetingSeed {
@@ -16,7 +35,31 @@ export interface MockMeetingSeed {
   transcript: TranscriptLine[];
   /** The collection (folder) it is in. Default: none. */
   collection?: string | null;
+  /** Enhanced notes it already has. Default: none. */
+  enhanced?: MockEnhancedSeed;
 }
+
+/**
+ * The mock's notes model catalog: the one small-tier model of this version
+ * (PRD 07, issue 037). Name, file size and license are the ones issue 037
+ * recorded for `Qwen3.5-4B-Q4_K_M.gguf`; the id is the mock's own until the
+ * real catalog (issue 038) names it.
+ */
+export const MOCK_NOTES_MODEL_CATALOG: readonly Omit<
+  NotesModelInfo,
+  "installed" | "tooLarge"
+>[] = [
+  {
+    id: "qwen3.5-4b",
+    name: "Qwen3.5 4B",
+    sizeBytes: 3_032_091_584,
+    note: "Small and quick. Suits Macs with less than 16 GB of memory.",
+    englishOnly: false,
+    tier: "small",
+    license: "Apache-2.0",
+    recommended: true,
+  },
+];
 
 /**
  * The mock's model catalog: the same ten models, in the same order (smallest
@@ -368,4 +411,94 @@ export function seedMeetingsWithLongTranscript(
     },
     ...seedMeetings(now),
   ];
+}
+
+const CANNED_DETAIL = [
+  "Said to be done and reviewed, with nothing left open.",
+  "The reason given was more testing; Thursday was named as realistic.",
+  "Agreed without much discussion.",
+  "Raised near the end; no one disagreed.",
+];
+
+/**
+ * Canned enhanced notes for a meeting, as the mock "writes" them: the notes'
+ * own lines kept as the outline with a made-up line of detail under each
+ * bullet, then the sections the real prompt asks for. Every word is invented.
+ */
+export function cannedEnhancedText(title: string, notes: string): string {
+  const outline = notes
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !/^# /.test(line));
+  const lines = [`# ${title}`, ""];
+  if (outline.length === 0) {
+    lines.push(
+      "## Summary",
+      "",
+      "- The meeting opened with a check that everyone could hear.",
+      "- Most of the time went to what was finished and what slipped.",
+      "",
+    );
+  } else {
+    outline.forEach((line, index) => {
+      lines.push(line);
+      const bullet = /^(\s*)([-*+]|\d+\.)\s/.exec(line);
+      if (bullet !== null) {
+        lines.push(
+          `${bullet[1]}  - ${CANNED_DETAIL[index % CANNED_DETAIL.length]}`,
+        );
+      }
+    });
+    lines.push("");
+  }
+  lines.push(
+    "## Also discussed",
+    "",
+    "- Downloads are slow on hotel Wi-Fi; the first-run screen should say so.",
+    "",
+    "## Decisions",
+    "",
+    "- Keep Thursday as the target for the settings screen.",
+    "",
+    "## Action items",
+    "",
+    "- [ ] Them: finish testing the shortcut recorder on older keyboards",
+    "- [ ] Me: keep the review slot on Thursday free",
+    "",
+  );
+  return lines.join("\n");
+}
+
+/**
+ * The `enhanced` scenario's meetings: the default seed with the standup
+ * enhanced on this Mac, and planning enhanced through a server from notes
+ * that have changed since, then edited.
+ */
+export function seedMeetingsEnhanced(now: Date): MockMeetingSeed[] {
+  return seedMeetings(now).map((meeting): MockMeetingSeed => {
+    if (meeting.id === "mtg-standup") {
+      return {
+        ...meeting,
+        enhanced: {
+          text: cannedEnhancedText(meeting.title, meeting.notes),
+          source: "list",
+          model: "Qwen3.5 4B",
+          ranOn: "this-mac",
+        },
+      };
+    }
+    if (meeting.id === "mtg-planning") {
+      return {
+        ...meeting,
+        enhanced: {
+          text: cannedEnhancedText(meeting.title, meeting.notes),
+          source: "server",
+          model: "qwen3.5-4b",
+          ranOn: "localhost:1234",
+          edited: true,
+          outOfDate: true,
+        },
+      };
+    }
+    return meeting;
+  });
 }

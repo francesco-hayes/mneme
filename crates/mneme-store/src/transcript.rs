@@ -465,7 +465,7 @@ fn flatten(text: &str) -> String {
     flat
 }
 
-fn read_or_empty(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_or_empty(path: &Path) -> Result<Vec<u8>> {
     match fs::read(path) {
         Ok(bytes) => Ok(bytes),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),

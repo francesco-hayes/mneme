@@ -6,10 +6,14 @@ import { listen } from "@tauri-apps/api/event";
 import type {
   Api,
   DownloadProgress,
+  EnhancedNotes,
+  EnhanceState,
   Meeting,
   MeetingSummary,
   Microphone,
+  ModelFileInfo,
   ModelInfo,
+  NotesModelInfo,
   Permission,
   Permissions,
   RecordingError,
@@ -24,6 +28,8 @@ const RECORDING_ERROR_EVENT = "recording-error";
 const DOWNLOAD_PROGRESS_EVENT = "download-progress";
 /** Sent by `src-tauri/src/tray.rs`: Open Mneme was chosen during a recording. */
 const OPEN_MEETING_EVENT = "open-meeting";
+const ENHANCE_STATE_EVENT = "enhance-state";
+const ENHANCE_TEXT_EVENT = "enhance-text";
 
 /**
  * Calls a backend command. The backend rejects with a plain sentence; the UI
@@ -102,4 +108,27 @@ export const tauriApi: Api = {
   listMicrophones: () => call<Microphone[]>("list_microphones"),
   getPermissions: () => call<Permissions>("get_permissions"),
   requestPermission: (kind) => call<Permission>("request_permission", { kind }),
+  // Enhanced notes (PRD 07, issue 042). `enhanceMeeting` rejects with the
+  // codes `needsHostApproval` and `needsReplaceConfirm` as the message.
+  enhanceMeeting: (id, replaceEdited = false) =>
+    call<void>("enhance_meeting", { id, replaceEdited }),
+  approveHost: (host) => call<void>("approve_host", { host }),
+  cancelEnhance: () => call<void>("cancel_enhance"),
+  getEnhancedNotes: (id) =>
+    call<EnhancedNotes | null>("get_enhanced_notes", { id }),
+  saveEnhancedNotes: (id, text) =>
+    call<void>("save_enhanced_notes", { id, text }),
+  onEnhanceState: (cb) => subscribe<EnhanceState>(ENHANCE_STATE_EVENT, cb),
+  onEnhanceText: (cb) =>
+    subscribe<{ meetingId: string; text: string }>(ENHANCE_TEXT_EVENT, cb),
+  listNotesModels: () => call<NotesModelInfo[]>("list_notes_models"),
+  chooseModelFile: () => call<ModelFileInfo | null>("choose_model_file"),
+  getModelFile: (path) =>
+    call<ModelFileInfo | null>("get_model_file", { path }),
+  testNotesServer: (baseUrl, apiKey) =>
+    call<{ models: string[] }>("test_notes_server", {
+      baseUrl,
+      apiKey: apiKey ?? null,
+    }),
+  setNotesServerKey: (apiKey) => call<void>("set_notes_server_key", { apiKey }),
 };
