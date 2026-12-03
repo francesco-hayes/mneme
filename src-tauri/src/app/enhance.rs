@@ -444,9 +444,9 @@ impl AppCore {
                 })
                 .collect(),
             timeline: mneme_enhance::parse_timeline(&timeline),
-            // The folder's name (never its path) names the other side in
-            // the prompt, such as "Acme" (PRD 07, issue 044).
-            other_side: meeting.collection(store.root()).map(str::to_owned),
+            // The folder's name (never its path) goes to the model as
+            // context for who the other side is (PRD 07, issue 044).
+            folder: meeting.collection(store.root()).map(str::to_owned),
         };
 
         // Registered under the recording lock, so a start either comes

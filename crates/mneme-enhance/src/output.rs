@@ -6,7 +6,7 @@ use mneme_core::parse_timestamp;
 
 use crate::bleed::words;
 use crate::error::EnhanceError;
-use crate::input::{OTHER_SIDE_MAX_CHARS, TranscriptLine};
+use crate::input::{FOLDER_MAX_CHARS, TranscriptLine};
 
 /// A transcript line counts as copied out only if it has at least this many
 /// words: a short phrase in notes can match a line by chance.
@@ -158,12 +158,12 @@ fn strip_transcript_prefix(line: &str) -> Option<&str> {
 }
 
 /// The text after a speaker label, `Label: text`: a label of at most
-/// [`OTHER_SIDE_MAX_CHARS`] characters and four words, with no bracket.
+/// [`FOLDER_MAX_CHARS`] characters and four words, with no bracket.
 fn strip_speaker(line: &str) -> Option<&str> {
     let (label, rest) = line.split_once(':')?;
     let label = label.trim();
     let fits = !label.is_empty()
-        && label.chars().count() <= OTHER_SIDE_MAX_CHARS
+        && label.chars().count() <= FOLDER_MAX_CHARS
         && label.split_whitespace().count() <= 4
         && !label.contains(['[', ']', '`', '*']);
     fits.then(|| rest.trim_start())
@@ -197,7 +197,7 @@ pub fn tidy_lists(text: &str) -> String {
                 .iter()
                 .find_map(|marker| trimmed.strip_prefix(marker))
             {
-                return format!("{indent}- {}", rest.trim_start());
+                return split_long_bullet(indent, rest.trim_start());
             }
             let numbered = {
                 let digits = trimmed.len()
@@ -214,10 +214,71 @@ pub fn tidy_lists(text: &str) -> String {
                 && !(trimmed.starts_with("**") && trimmed.ends_with("**"))
                 && !trimmed.eq_ignore_ascii_case("none recorded.");
             if plain {
-                format!("{indent}- {trimmed}")
+                split_long_bullet(indent, trimmed)
             } else {
                 line.to_owned()
             }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A bullet longer than [`LONG_BULLET_WORDS`] words, written as several
+/// sentences, as one bullet per sentence: the model sometimes puts a whole
+/// topic in one bullet (issue 044). A task (`[ ]`) is left whole.
+fn split_long_bullet(indent: &str, text: &str) -> String {
+    if text.starts_with("[ ]")
+        || text.starts_with("[x]")
+        || text.split_whitespace().count() <= LONG_BULLET_WORDS
+    {
+        return format!("{indent}- {text}");
+    }
+    let mut sentences: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    for (i, word) in words.iter().enumerate() {
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+        let next_starts_sentence = words
+            .get(i + 1)
+            .and_then(|next| next.chars().next())
+            .is_some_and(char::is_uppercase);
+        let ends_sentence = word.ends_with(['.', '!', '?'])
+            // "U.S." or "e.g." is not the end of a sentence.
+            && word.chars().filter(|c| *c == '.').count() == 1;
+        if ends_sentence && next_starts_sentence {
+            sentences.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        sentences.push(current);
+    }
+    sentences
+        .iter()
+        .map(|sentence| format!("{indent}- {sentence}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Above this many words, a bullet of several sentences is split.
+pub const LONG_BULLET_WORDS: usize = 40;
+
+/// For a meeting without typed notes: an `Also discussed` heading becomes
+/// `Other points`. "Also discussed" means "what your notes missed", and with
+/// no notes the model sometimes writes it anyway (issue 044).
+pub fn without_also_discussed(text: &str) -> String {
+    text.lines()
+        .map(|line| {
+            if heading_name(line).as_deref() == Some("also discussed") {
+                let hashes = line.trim_start().chars().take_while(|c| *c == '#').count();
+                if hashes > 0 {
+                    return format!("{} Other points", "#".repeat(hashes));
+                }
+                return "**Other points**".to_owned();
+            }
+            line.to_owned()
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -261,6 +322,35 @@ mod tests {
              - A star bullet\n  - A nested plus\n- [ ] Star task\n1. Numbered\n> Quote\n\
              | a | b |\n**Bold heading**\n```\ncode line\n```\n\n\
              ## Decisions\nNone recorded.\n\n## Action items\n- [ ] You: send it"
+        );
+    }
+
+    #[test]
+    fn a_long_bullet_of_several_sentences_is_split() {
+        let long = format!(
+            "- Dana shared the plan. The team chose Lyon. The U.S. launch is {} later.",
+            "much ".repeat(40).trim_end()
+        );
+        let tidied = tidy_lists(&long);
+        let lines: Vec<&str> = tidied.lines().collect();
+        assert_eq!(lines.len(), 3, "{tidied}");
+        assert_eq!(lines[0], "- Dana shared the plan.");
+        assert_eq!(lines[1], "- The team chose Lyon.");
+        assert!(lines[2].starts_with("- The U.S. launch is much"));
+        // A long plain line (no marker) is split the same way.
+        let plain = long.trim_start_matches("- ");
+        assert_eq!(tidy_lists(plain).lines().count(), 3);
+        // A short bullet and a long task stay whole.
+        assert_eq!(tidy_lists("- One. Two."), "- One. Two.");
+        let task = format!("- [ ] You: do it. {}", "Then more. ".repeat(30));
+        assert_eq!(tidy_lists(&task).lines().count(), 1);
+    }
+
+    #[test]
+    fn also_discussed_becomes_other_points() {
+        assert_eq!(
+            without_also_discussed("# T\n## Also discussed\n- a\n**Also discussed:**\n- b"),
+            "# T\n## Other points\n- a\n**Other points**\n- b"
         );
     }
 

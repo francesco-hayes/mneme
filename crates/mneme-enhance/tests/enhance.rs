@@ -101,13 +101,14 @@ fn a_meeting_that_fits_is_one_pass() {
         "## My notes\n\n## Release (typed at 00:00:03)\n- ship Friday (typed at 00:00:04)\n\n\
          - typed afterwards\n"
     ));
-    // The user's lines read "You"; with no folder, the other side is "Them".
+    // The user's lines read "You" and the other side's "They".
+    assert!(user.contains("Folder: (none)\n"));
     assert!(user.contains(
         "## Transcript\n\n\
-         [00:00:01] Them: So the plan is to ship the new build on Friday.\n\
+         [00:00:01] They: So the plan is to ship the new build on Friday.\n\
          [00:00:05] You: [not transcribed]\n\
          [00:00:09] You: I can write the release notes before then.\n\
-         [00:00:12] Them: Yeah.\n"
+         [00:00:12] They: Yeah.\n"
     ));
 
     // The last pass reads the finished notes, not the transcript.
@@ -123,18 +124,17 @@ fn a_meeting_that_fits_is_one_pass() {
 }
 
 #[test]
-fn the_folder_name_is_the_other_side() {
-    let input = short_meeting().with_other_side(Some("Acme"));
+fn the_folder_name_is_context_and_the_other_side_is_they() {
+    let input = short_meeting().with_folder(Some("Acme"));
     let run = run(&input, two_replies(24_576));
     assert!(run.result.is_ok());
-    let calls = run.model.calls();
-    assert!(calls[0][0].content.contains("\"Acme\" is the other person"));
-    assert!(calls[0][0].content.contains("\"Acme suggested …\""));
     let user = user_prompt(&run.model, 0);
-    assert!(user.contains("[00:00:01] Acme: So the plan is"));
+    assert!(user.contains("Folder: Acme\n"));
+    assert!(user.contains("[00:00:01] They: So the plan is"));
     assert!(user.contains("[00:00:09] You: I can write"));
-    assert!(!user.contains("Them:") && !user.contains("Me:"));
-    assert!(calls[1][0].content.contains("\"Acme\" is the other person"));
+    assert!(!user.contains("Them:") && !user.contains("Me:") && !user.contains("Acme:"));
+    // The last pass gets the folder too.
+    assert!(user_prompt(&run.model, 1).contains("Folder: Acme\n"));
 }
 
 #[test]
@@ -185,11 +185,11 @@ fn a_last_pass_without_the_sections_fails_the_run() {
 #[test]
 fn output_that_copies_the_transcript_with_the_prompt_labels_is_a_failed_run() {
     let reply = "# Notes\n\
-                 [00:00:01] Acme: So the plan is to ship the new build on Friday.\n\
+                 [00:00:01] They: So the plan is to ship the new build on Friday.\n\
                  [00:00:09] You: I can write the release notes before then.\n\
-                 [00:00:12] Acme: Yeah.\n\
-                 [00:00:13] Acme: Yeah.";
-    let input = short_meeting().with_other_side(Some("Acme"));
+                 [00:00:12] They: Yeah.\n\
+                 [00:00:13] They: Yeah.";
+    let input = short_meeting().with_folder(Some("Acme"));
     let run = run(&input, FakeModel::new(8_192).reply(reply));
     assert!(matches!(
         run.result,
@@ -317,7 +317,7 @@ fn two_hour_meeting() -> MeetingInput {
             TimelineEntry::new(3_000_000, "- Beta hiring"),
             TimelineEntry::new(5_400_000, "- Gamma launch"),
         ],
-        other_side: None,
+        folder: None,
     }
 }
 
@@ -328,7 +328,7 @@ const MERGE_REPLY: &str = "# Quarter planning\n\n- Alpha budget\n- Beta hiring\n
 #[test]
 fn a_two_hour_meeting_is_split_at_the_pauses_and_merged() {
     let input = two_hour_meeting();
-    let context = 18_000;
+    let context = 19_500;
     let model = FakeModel::new(context)
         .reply(PART_REPLY)
         .reply(PART_REPLY)
@@ -411,7 +411,7 @@ fn a_two_hour_meeting_is_split_at_the_pauses_and_merged() {
 #[test]
 fn cancel_during_a_part_stops_the_run() {
     let input = two_hour_meeting();
-    let mut model = FakeModel::new(18_000)
+    let mut model = FakeModel::new(19_500)
         .reply(PART_REPLY)
         .reply(PART_REPLY)
         .reply(PART_REPLY)
@@ -448,7 +448,7 @@ fn a_part_that_copies_the_transcript_fails_the_run() {
     let copy = "[00:00:00] Them: Point 0 on the alpha plan needs a decision from the team soon.\n\
                 [00:00:06] Me: I will look at item 1 for alpha and report back tomorrow.\n\
                 [00:00:12] Them: Point 2 on the alpha plan needs a decision from the team soon.";
-    let run = run(&input, FakeModel::new(18_000).reply(copy));
+    let run = run(&input, FakeModel::new(19_500).reply(copy));
     assert!(matches!(
         run.result,
         Err(EnhanceError::CopiedTranscript { .. })
@@ -508,4 +508,21 @@ fn every_run_gets_consistent_bullets_and_the_overview_stays_sentences() {
              ## Decisions\n- Ship on Friday.\n\n## Action items\nNone recorded."
         );
     }
+}
+
+#[test]
+fn also_discussed_is_other_points_only_without_typed_notes() {
+    let reply = "# Plan\n\n## Release\n- Ship Friday.\n\n## Also discussed\n- Lunch.\n\n\
+                 ## Decisions\nNone recorded.\n\n## Action items\nNone recorded.";
+    let no_notes = MeetingInput::from_files("M", "d", "", "[00:00:01] Me: Ship Friday.\n", "");
+    let markdown = run(&no_notes, FakeModel::new(8_192).reply(reply))
+        .result
+        .unwrap()
+        .markdown;
+    assert!(markdown.contains("## Other points\n- Lunch."));
+    let markdown = run(&short_meeting(), FakeModel::new(8_192).reply(reply))
+        .result
+        .unwrap()
+        .markdown;
+    assert!(markdown.contains("## Also discussed\n- Lunch."));
 }

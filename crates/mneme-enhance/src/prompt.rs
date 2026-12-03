@@ -12,13 +12,13 @@ use mneme_core::format_timestamp;
 
 use mneme_core::Speaker;
 
-use crate::input::TranscriptLine;
+use crate::input::{THEY, TranscriptLine};
 use crate::model::ChatMessage;
 use crate::timeline::NoteLine;
 
 /// The version of `prompts/notes.md`, recorded in every `enhanced.md`
 /// (`prompt_version`). A test checks that it matches the file.
-pub const PROMPT_VERSION: u32 = 3;
+pub const PROMPT_VERSION: u32 = 4;
 
 const PROMPT_FILE: &str = include_str!("../prompts/notes.md");
 
@@ -139,16 +139,15 @@ fn or_none(text: &str) -> String {
 /// says `You`, so the model writes the notes to the user.
 pub const YOU: &str = "You";
 
-/// The transcript for the prompt, one `[hh:mm:ss] You|<them>: text` line
-/// each, gap markers included. `them` is [`MeetingInput::them`]
-/// (crate::MeetingInput::them).
-pub fn format_transcript(lines: &[TranscriptLine], them: &str) -> String {
+/// The transcript for the prompt, one `[hh:mm:ss] You|They: text` line
+/// each, gap markers included.
+pub fn format_transcript(lines: &[TranscriptLine]) -> String {
     lines
         .iter()
         .map(|line| {
             let label = match line.speaker {
                 Speaker::Me => YOU,
-                Speaker::Them => them,
+                Speaker::Them => THEY,
             };
             format!(
                 "[{}] {label}: {}",
@@ -164,13 +163,13 @@ pub fn format_transcript(lines: &[TranscriptLine], them: &str) -> String {
 pub fn whole_messages(
     title: &str,
     date: &str,
-    them: &str,
+    folder: &str,
     notes: &str,
     transcript: &str,
 ) -> Vec<ChatMessage> {
     let t = templates();
     vec![
-        ChatMessage::system(fill(&t.system, &[("them", them)])),
+        ChatMessage::system(t.system.clone()),
         ChatMessage::user(fill(
             &t.user,
             &[
@@ -178,7 +177,7 @@ pub fn whole_messages(
                 ("date", date),
                 ("notes", notes),
                 ("transcript", transcript),
-                ("them", them),
+                ("folder", folder),
             ],
         )),
     ]
@@ -198,14 +197,14 @@ pub struct PartInfo {
 pub fn part_messages(
     title: &str,
     date: &str,
-    them: &str,
+    folder: &str,
     part: PartInfo,
     notes: &str,
     transcript: &str,
 ) -> Vec<ChatMessage> {
     let t = templates();
     vec![
-        ChatMessage::system(fill(&t.system, &[("them", them)])),
+        ChatMessage::system(t.system.clone()),
         ChatMessage::user(fill(
             &t.part_user,
             &[
@@ -217,7 +216,7 @@ pub fn part_messages(
                 ("end", &format_timestamp(part.end_ms)),
                 ("notes", notes),
                 ("transcript", transcript),
-                ("them", them),
+                ("folder", folder),
             ],
         )),
     ]
@@ -246,13 +245,13 @@ pub fn format_drafts(drafts: &[(PartInfo, String)]) -> String {
 pub fn merge_messages(
     title: &str,
     date: &str,
-    them: &str,
+    folder: &str,
     notes: &str,
     drafts: &str,
 ) -> Vec<ChatMessage> {
     let t = templates();
     vec![
-        ChatMessage::system(fill(&t.merge_system, &[("them", them)])),
+        ChatMessage::system(t.merge_system.clone()),
         ChatMessage::user(fill(
             &t.merge_user,
             &[
@@ -260,7 +259,7 @@ pub fn merge_messages(
                 ("date", date),
                 ("notes", notes),
                 ("drafts", drafts),
-                ("them", them),
+                ("folder", folder),
             ],
         )),
     ]
@@ -268,17 +267,17 @@ pub fn merge_messages(
 
 /// The prompt for the last, short pass: Decisions and Action items from the
 /// finished notes (`draft`, without those sections).
-pub fn actions_messages(title: &str, date: &str, them: &str, draft: &str) -> Vec<ChatMessage> {
+pub fn actions_messages(title: &str, date: &str, folder: &str, draft: &str) -> Vec<ChatMessage> {
     let t = templates();
     vec![
-        ChatMessage::system(fill(&t.actions_system, &[("them", them)])),
+        ChatMessage::system(t.actions_system.clone()),
         ChatMessage::user(fill(
             &t.actions_user,
             &[
                 ("title", title),
                 ("date", date),
                 ("draft", draft),
-                ("them", them),
+                ("folder", folder),
             ],
         )),
     ]
@@ -301,7 +300,10 @@ mod tests {
     fn every_part_of_the_prompt_file_is_there_with_its_placeholders() {
         let t = parse_prompt_file(PROMPT_FILE);
         assert!(t.system.starts_with("You turn a meeting's transcript"));
-        assert!(t.system.contains("{them}") && t.merge_system.contains("{them}"));
+        assert!(t.system.contains("\"They\" is the other person"));
+        for user in [&t.user, &t.part_user, &t.merge_user, &t.actions_user] {
+            assert!(user.contains("Folder: {folder}"));
+        }
         assert!(t.system.contains("## Action items") && t.merge_system.contains("## Decisions"));
         for name in ["{title}", "{date}", "{notes}", "{transcript}"] {
             assert!(t.user.contains(name), "User lacks {name}");
@@ -354,22 +356,17 @@ mod tests {
             notes,
             "# Agenda (typed at 00:00:05)\n\n  - ask Ana (typed at 00:04:12)\n- typed afterwards"
         );
-        let transcript = format_transcript(
-            &[
-                TranscriptLine::new(1_000, Speaker::Them, "Hi."),
-                TranscriptLine::new(3_000, Speaker::Me, "[not transcribed]"),
-            ],
-            "Team",
-        );
+        let transcript = format_transcript(&[
+            TranscriptLine::new(1_000, Speaker::Them, "Hi."),
+            TranscriptLine::new(3_000, Speaker::Me, "[not transcribed]"),
+        ]);
         let messages = whole_messages("Standup", "2026-10-27 09:30", "Team", &notes, &transcript);
         assert_eq!(messages.len(), 2);
-        assert!(messages[0].content.contains("\"Team\" is the other person"));
-        assert!(!messages[0].content.contains("{them}"));
         let user = &messages[1].content;
-        assert!(user.starts_with("Meeting: Standup\nDate: 2026-10-27 09:30\n"));
+        assert!(user.starts_with("Meeting: Standup\nDate: 2026-10-27 09:30\nFolder: Team\n"));
         assert!(user.contains("## My notes\n\n# Agenda (typed at 00:00:05)\n"));
         assert!(user.contains(
-            "## Transcript\n\n[00:00:01] Team: Hi.\n[00:00:03] You: [not transcribed]\n"
+            "## Transcript\n\n[00:00:01] They: Hi.\n[00:00:03] You: [not transcribed]\n"
         ));
         assert!(user.ends_with(
             "Now write the notes. Start with the title and `## Overview`; \

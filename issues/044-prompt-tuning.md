@@ -80,9 +80,29 @@ With Qwen3.5 4B on this Mac:
 
 Decisions are still "None recorded." everywhere.
 
+### Prompt version 4 (2026-12-03)
+
+Francesco read version 3's notes of A and asked to just improve them. Its remaining slips: an "Also discussed" section without typed notes that repeated points, advice written as orders ("Calibrate expectations…"), two action items that were really advice, a mishearing of a product name, and Decisions empty. Two more real meetings were added to judge by: C (36 minutes, no typed notes) and D (17 minutes, two typed lines, heavy bleed, in a folder named after a topic). On D, version 3 called the other person by the folder's topic name ("You met with <topic>"): a folder is often a topic or a company, not the other person.
+
+Version 4:
+- Labels the other side `They` and sends the folder's name as context (`Folder: …`). The notes name the other side by the name said in the call, by the folder's name when it is a role ("your coach"), else "they".
+- Writes the other side's advice as theirs, never as an order to the user.
+- Takes action items only from what someone said they will do, or a suggestion the user agreed to; advice never.
+- Asks to fix obvious mishearings of well-known names (the model did not, in these runs).
+- In code: "Also discussed" becomes "Other points" when there were no typed notes, and a bullet of more than 40 words written as several sentences becomes one bullet per sentence. A first try added "say each thing once", after which B and C came out as one paragraph-long bullet per topic; it was dropped.
+
+| Run | v3 | v4 |
+| --- | --- | --- |
+| A | The folder's name as a label; repeated "Also discussed"; 4 action items, 2 of them advice | Their role from the folder ("your …"); no orders; 2 action items, one of them merged wrongly with another |
+| A, original title | 5 sections, 3 action items | 5 sections, 2 action items |
+| B | Overview, 5 sections | Overview, 6 sections, no action items |
+| C | 3 sections, no action items | 4 sections, no action items |
+| D | The folder's topic used as the person's name | Their role, as said in the call; 2 action items |
+
+Across all five v4 runs: no advice written as orders, no "Also discussed" without notes, every bullet one point. Still wrong: Decisions "None recorded." everywhere, the product-name mishearing kept, an occasional garbled point, and action items that move between runs.
+
 ### Still to do
 
 - Francesco re-enhances A in the app with version 3 and reads it.
-- "Also discussed" appears sometimes without typed notes; drop it in code when there are no notes, if it keeps happening.
 - The test meetings in `tests/data/` and the integration test (scope 1 and 3).
 - A script that runs the bundled model over a list of real meetings on this Mac and saves the outputs in an ignored folder, so prompt versions can be compared over several meetings rather than one.

@@ -18,9 +18,9 @@
 //!    stops before them, issue 044), a last, short pass reads the finished
 //!    notes and writes them, instead of failing the run.
 //!
-//! The transcript reaches the model as `You:` for the user and the other
-//! side's name ([`MeetingInput::them`]: the meeting's folder name, or
-//! `Them`), so the notes are written to the user and keep who said what.
+//! The transcript reaches the model as `You:` for the user and `They:` for
+//! the other side, with the meeting's folder name as context, so the notes
+//! are written to the user and keep who said what.
 //!
 //! The prompt text is `prompts/notes.md`; its version is [`PROMPT_VERSION`].
 //! [`fake::FakeModel`] is a scriptable model for tests here and in the app.
@@ -52,8 +52,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub use bleed::{BLEED_MIN_WORDS, BLEED_WINDOW_MS, drop_bleed};
 pub use error::EnhanceError;
 pub use input::{
-    MeetingInput, NOT_TRANSCRIBED, OTHER_SIDE_MAX_CHARS, THEM, TimelineEntry, TranscriptLine,
-    parse_timeline, parse_transcript,
+    FOLDER_MAX_CHARS, MeetingInput, NO_FOLDER, NOT_TRANSCRIBED, THEY, TimelineEntry,
+    TranscriptLine, parse_timeline, parse_transcript,
 };
 pub use model::{ChatMessage, ModelError, NotesModel, Role};
 pub use prompt::{PROMPT_VERSION, PartInfo};
@@ -153,7 +153,7 @@ pub fn enhance_with(
         return Err(EnhanceError::NothingToEnhance);
     }
 
-    let them = input.them();
+    let folder = input.folder_for_prompt();
     let context_tokens = model.context_tokens();
     let output = options.max_output_tokens;
     let too_small = |needed: usize| EnhanceError::ContextTooSmall {
@@ -165,9 +165,9 @@ pub fn enhance_with(
     let whole = prompt::whole_messages(
         &input.title,
         &input.date,
-        &them,
+        &folder,
         &prompt::format_notes(&notes),
-        &prompt::format_transcript(&transcript, &them),
+        &prompt::format_transcript(&transcript),
     );
     let whole_tokens = estimate_messages(&whole);
     if whole_tokens <= available {
@@ -176,7 +176,7 @@ pub fn enhance_with(
         return finish(
             model,
             input,
-            &them,
+            &folder,
             text,
             &transcript,
             Finish {
@@ -200,7 +200,7 @@ pub fn enhance_with(
             estimate_messages(&prompt::part_messages(
                 &input.title,
                 &input.date,
-                &them,
+                &folder,
                 PartInfo {
                     index: 999,
                     count: 999,
@@ -225,7 +225,7 @@ pub fn enhance_with(
     let merge_needed = estimate_messages(&prompt::merge_messages(
         &input.title,
         &input.date,
-        &them,
+        &folder,
         &plain_notes,
         "",
     )) + count * (output * tokens::DRAFT_ESTIMATE_FACTOR + 32);
@@ -260,10 +260,10 @@ pub fn enhance_with(
         let messages = prompt::part_messages(
             &input.title,
             &input.date,
-            &them,
+            &folder,
             *part,
             &prompt::format_notes(&part_notes),
-            &prompt::format_transcript(&transcript[range.clone()], &them),
+            &prompt::format_transcript(&transcript[range.clone()]),
         );
         let text = pass(model, &messages, output, &mut on_text, cancel)?;
         let draft = output::clean(&text);
@@ -278,7 +278,7 @@ pub fn enhance_with(
     let messages = prompt::merge_messages(
         &input.title,
         &input.date,
-        &them,
+        &folder,
         &plain_notes,
         &prompt::format_drafts(&drafts),
     );
@@ -286,7 +286,7 @@ pub fn enhance_with(
     finish(
         model,
         input,
-        &them,
+        &folder,
         text,
         &transcript,
         Finish {
@@ -360,14 +360,17 @@ struct Finish {
 fn finish(
     model: &mut dyn NotesModel,
     input: &MeetingInput,
-    them: &str,
+    folder: &str,
     text: String,
     transcript: &[TranscriptLine],
     run: Finish,
     on_text: &mut impl FnMut(&str),
     cancel: &AtomicBool,
 ) -> Result<Enhanced, EnhanceError> {
-    let reply = output::tidy_lists(&output::clean(&text));
+    let mut reply = output::tidy_lists(&output::clean(&text));
+    if input.notes.trim().is_empty() {
+        reply = output::without_also_discussed(&reply);
+    }
     if reply.is_empty() {
         return Err(EnhanceError::EmptyOutput);
     }
@@ -386,7 +389,7 @@ fn finish(
     if notes.is_empty() {
         return Err(EnhanceError::EmptyOutput);
     }
-    let messages = prompt::actions_messages(&input.title, &input.date, them, &notes);
+    let messages = prompt::actions_messages(&input.title, &input.date, folder, &notes);
     let mut on_sections = |so_far: &str| on_text(&format!("{notes}\n\n{so_far}"));
     let sections = output::clean(&pass(
         model,
