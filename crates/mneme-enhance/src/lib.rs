@@ -14,6 +14,13 @@
 //!    during it, and a last pass merges the parts.
 //! 4. The output is checked: not empty, not a copy of the transcript, with
 //!    Decisions and Action items in order ([`output`]).
+//! 5. If those sections are missing or out of order (a small model sometimes
+//!    stops before them, issue 044), a last, short pass reads the finished
+//!    notes and writes them, instead of failing the run.
+//!
+//! The transcript reaches the model as `You:` for the user and the other
+//! side's name ([`MeetingInput::them`]: the meeting's folder name, or
+//! `Them`), so the notes are written to the user and keep who said what.
 //!
 //! The prompt text is `prompts/notes.md`; its version is [`PROMPT_VERSION`].
 //! [`fake::FakeModel`] is a scriptable model for tests here and in the app.
@@ -45,7 +52,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub use bleed::{BLEED_MIN_WORDS, BLEED_WINDOW_MS, drop_bleed};
 pub use error::EnhanceError;
 pub use input::{
-    MeetingInput, NOT_TRANSCRIBED, TimelineEntry, TranscriptLine, parse_timeline, parse_transcript,
+    MeetingInput, NOT_TRANSCRIBED, OTHER_SIDE_MAX_CHARS, THEM, TimelineEntry, TranscriptLine,
+    parse_timeline, parse_transcript,
 };
 pub use model::{ChatMessage, ModelError, NotesModel, Role};
 pub use prompt::{PROMPT_VERSION, PartInfo};
@@ -145,6 +153,7 @@ pub fn enhance_with(
         return Err(EnhanceError::NothingToEnhance);
     }
 
+    let them = input.them();
     let context_tokens = model.context_tokens();
     let output = options.max_output_tokens;
     let too_small = |needed: usize| EnhanceError::ContextTooSmall {
@@ -156,14 +165,28 @@ pub fn enhance_with(
     let whole = prompt::whole_messages(
         &input.title,
         &input.date,
+        &them,
         &prompt::format_notes(&notes),
-        &prompt::format_transcript(&transcript),
+        &prompt::format_transcript(&transcript, &them),
     );
     let whole_tokens = estimate_messages(&whole);
     if whole_tokens <= available {
         on_state(Stage::Whole);
         let text = pass(model, &whole, output, &mut on_text, cancel)?;
-        return finish(text, &transcript, 1, bleed_dropped);
+        return finish(
+            model,
+            input,
+            &them,
+            text,
+            &transcript,
+            Finish {
+                output,
+                parts: 1,
+                bleed_dropped,
+            },
+            &mut on_text,
+            cancel,
+        );
     }
 
     // Too long for one pass: plan the parts before running any of them.
@@ -177,6 +200,7 @@ pub fn enhance_with(
             estimate_messages(&prompt::part_messages(
                 &input.title,
                 &input.date,
+                &them,
                 PartInfo {
                     index: 999,
                     count: 999,
@@ -201,6 +225,7 @@ pub fn enhance_with(
     let merge_needed = estimate_messages(&prompt::merge_messages(
         &input.title,
         &input.date,
+        &them,
         &plain_notes,
         "",
     )) + count * (output * tokens::DRAFT_ESTIMATE_FACTOR + 32);
@@ -235,9 +260,10 @@ pub fn enhance_with(
         let messages = prompt::part_messages(
             &input.title,
             &input.date,
+            &them,
             *part,
             &prompt::format_notes(&part_notes),
-            &prompt::format_transcript(&transcript[range.clone()]),
+            &prompt::format_transcript(&transcript[range.clone()], &them),
         );
         let text = pass(model, &messages, output, &mut on_text, cancel)?;
         let draft = output::clean(&text);
@@ -252,11 +278,25 @@ pub fn enhance_with(
     let messages = prompt::merge_messages(
         &input.title,
         &input.date,
+        &them,
         &plain_notes,
         &prompt::format_drafts(&drafts),
     );
     let text = pass(model, &messages, output, &mut on_text, cancel)?;
-    finish(text, &transcript, count, bleed_dropped)
+    finish(
+        model,
+        input,
+        &them,
+        text,
+        &transcript,
+        Finish {
+            output,
+            parts: count,
+            bleed_dropped,
+        },
+        &mut on_text,
+        cancel,
+    )
 }
 
 /// The part (from 1) a note typed at `time_ms` belongs to: the last part
@@ -302,26 +342,85 @@ fn pass(
     }
 }
 
-/// The checks on the final pass, and the result.
-fn finish(
-    text: String,
-    transcript: &[TranscriptLine],
+/// What [`finish`] needs to know about the run besides the text.
+struct Finish {
+    /// The most tokens a pass may write.
+    output: usize,
     parts: usize,
     bleed_dropped: usize,
+}
+
+/// The checks on the final pass and the result. If the reply lacks the
+/// Decisions and Action items sections, or has them out of order, a last
+/// pass writes them from the notes.
+///
+/// While the last pass runs, `on_text` gets the notes followed by the
+/// sections written so far, so the text on screen keeps the notes.
+#[allow(clippy::too_many_arguments)]
+fn finish(
+    model: &mut dyn NotesModel,
+    input: &MeetingInput,
+    them: &str,
+    text: String,
+    transcript: &[TranscriptLine],
+    run: Finish,
+    on_text: &mut impl FnMut(&str),
+    cancel: &AtomicBool,
 ) -> Result<Enhanced, EnhanceError> {
-    let markdown = output::clean(&text);
-    if markdown.is_empty() {
+    let mut reply = output::clean(&text);
+    if input.notes.trim().is_empty() {
+        reply = output::bullet_plain_lines(&reply);
+    }
+    if reply.is_empty() {
         return Err(EnhanceError::EmptyOutput);
     }
-    output::check_not_copied(&markdown, transcript)?;
-    output::check_sections(&markdown)?;
+    output::check_not_copied(&reply, transcript)?;
+    if output::check_sections(&reply).is_ok() {
+        return Ok(Enhanced {
+            title: output::suggested_title(&reply),
+            markdown: reply,
+            prompt_version: PROMPT_VERSION,
+            parts: run.parts,
+            bleed_dropped: run.bleed_dropped,
+        });
+    }
+
+    let notes = output::without_sections(&reply);
+    if notes.is_empty() {
+        return Err(EnhanceError::EmptyOutput);
+    }
+    let messages = prompt::actions_messages(&input.title, &input.date, them, &notes);
+    let mut on_sections = |so_far: &str| on_text(&format!("{notes}\n\n{so_far}"));
+    let sections = output::clean(&pass(
+        model,
+        &messages,
+        run.output,
+        &mut on_sections,
+        cancel,
+    )?);
+    output::check_sections(&sections)?;
+
+    let markdown = format!("{notes}\n\n{}", sections_only(&sections));
     Ok(Enhanced {
         title: output::suggested_title(&markdown),
         markdown,
         prompt_version: PROMPT_VERSION,
-        parts,
-        bleed_dropped,
+        parts: run.parts,
+        bleed_dropped: run.bleed_dropped,
     })
+}
+
+/// The last pass's reply from its `Decisions` heading on: anything the model
+/// wrote before it (a title, a preamble) is dropped.
+fn sections_only(text: &str) -> &str {
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if output::is_decisions_heading(line) {
+            return text[offset..].trim();
+        }
+        offset += line.len();
+    }
+    text.trim()
 }
 
 /// A part's notes without their `# Title` line: only the merge pass titles

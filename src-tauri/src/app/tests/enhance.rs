@@ -16,9 +16,14 @@ const LOCAL: &str = "http://localhost:1234/v1";
 /// A notes server on the local network: needs the user's yes.
 const STUDIO: &str = "http://studio.local:1234/v1";
 
+/// The notes pass's reply, then the last pass's (Decisions and Action items).
+const NOTES_PASS: &str = "# Launch plan\n\n## Notes\n- Went over the launch checklist";
+const SECTIONS_PASS: &str = "## Decisions\n- Launch on Friday\n\n## Action items\n\
+                             - [ ] You: send the release notes\n";
+/// What a run streams last and writes: the notes, then the sections.
 const REPLY: &str = "# Launch plan\n\n## Notes\n- Went over the launch checklist\n\n\
                      ## Decisions\n- Launch on Friday\n\n## Action items\n\
-                     - [ ] Me: send the release notes\n";
+                     - [ ] You: send the release notes\n";
 
 const NOTES: &str = "- launch checklist\n";
 const TRANSCRIPT: &str = "[00:00:01] Me: Shall we go over the launch checklist?\n\
@@ -116,7 +121,9 @@ impl NotesFake {
         };
         Ok(OpenedModel {
             model: Box::new(GatedModel {
-                inner: FakeModel::new(context_tokens).reply(REPLY),
+                inner: FakeModel::new(context_tokens)
+                    .reply(NOTES_PASS)
+                    .reply(SECTIONS_PASS),
                 gate: Arc::clone(&self.gate),
                 events: Arc::clone(&self.events),
             }),

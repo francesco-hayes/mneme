@@ -11,9 +11,22 @@ use mneme_enhance::{
     TranscriptLine, enhance, estimate_messages,
 };
 
-const NOTES_REPLY: &str = "# Release plan\n\n## Release\n- Ship the new build on Friday.\n\n\
-                           ## Decisions\n- Ship on Friday.\n\n\
-                           ## Action items\n- [ ] Me: write the release notes";
+/// The notes pass's reply.
+const NOTES_REPLY: &str = "# Release plan\n\n## Release\n- Ship the new build on Friday.";
+/// The last pass's reply: Decisions and Action items from the notes.
+const SECTIONS_REPLY: &str =
+    "## Decisions\n- Ship on Friday.\n\n## Action items\n- [ ] You: write the release notes";
+
+/// A fake that answers the notes pass and then the last pass.
+fn two_replies(context_tokens: usize) -> FakeModel {
+    FakeModel::new(context_tokens)
+        .reply(NOTES_REPLY)
+        .reply(SECTIONS_REPLY)
+}
+
+fn notes_and_sections() -> String {
+    format!("{NOTES_REPLY}\n\n{SECTIONS_REPLY}")
+}
 
 fn short_meeting() -> MeetingInput {
     MeetingInput::from_files(
@@ -66,32 +79,123 @@ fn user_prompt(model: &FakeModel, call: usize) -> &str {
 
 #[test]
 fn a_meeting_that_fits_is_one_pass() {
-    let run = run(&short_meeting(), FakeModel::new(24_576).reply(NOTES_REPLY));
+    let run = run(&short_meeting(), two_replies(24_576));
     let enhanced = run.result.unwrap();
-    assert_eq!(enhanced.markdown, NOTES_REPLY);
+    assert_eq!(enhanced.markdown, notes_and_sections());
     assert_eq!(enhanced.title.as_deref(), Some("Release plan"));
     assert_eq!(enhanced.prompt_version, PROMPT_VERSION);
     assert_eq!(enhanced.parts, 1);
     assert_eq!(enhanced.bleed_dropped, 1);
     assert_eq!(run.stages, [Stage::Whole]);
-    // The text so far, growing to the whole reply.
-    assert_eq!(run.texts.last().map(String::as_str), Some(NOTES_REPLY));
+    // The text so far, growing through both passes to the whole result.
+    assert_eq!(
+        run.texts.last().map(String::as_str),
+        Some(notes_and_sections().as_str())
+    );
     assert!(run.texts.windows(2).all(|w| w[1].starts_with(&w[0])));
 
-    assert_eq!(run.model.calls().len(), 1);
+    assert_eq!(run.model.calls().len(), 2);
     let user = user_prompt(&run.model, 0);
     assert!(user.starts_with("Meeting: Standup\nDate: 2026-10-27 09:30\n"));
     assert!(user.contains(
         "## My notes\n\n## Release (typed at 00:00:03)\n- ship Friday (typed at 00:00:04)\n\n\
          - typed afterwards\n"
     ));
-    assert!(user.ends_with(
+    // The user's lines read "You"; with no folder, the other side is "Them".
+    assert!(user.contains(
         "## Transcript\n\n\
          [00:00:01] Them: So the plan is to ship the new build on Friday.\n\
-         [00:00:05] Me: [not transcribed]\n\
-         [00:00:09] Me: I can write the release notes before then.\n\
-         [00:00:12] Them: Yeah."
+         [00:00:05] You: [not transcribed]\n\
+         [00:00:09] You: I can write the release notes before then.\n\
+         [00:00:12] Them: Yeah.\n"
     ));
+
+    // The last pass reads the finished notes, not the transcript.
+    let calls = run.model.calls();
+    assert!(
+        calls[1][0]
+            .content
+            .starts_with("You read a meeting's notes and list its decisions")
+    );
+    let last = user_prompt(&run.model, 1);
+    assert!(last.contains(&format!("## Notes\n\n{NOTES_REPLY}\n")));
+    assert!(!last.contains("[00:00:01]"));
+}
+
+#[test]
+fn the_folder_name_is_the_other_side() {
+    let input = short_meeting().with_other_side(Some("Acme"));
+    let run = run(&input, two_replies(24_576));
+    assert!(run.result.is_ok());
+    let calls = run.model.calls();
+    assert!(calls[0][0].content.contains("\"Acme\" is the other person"));
+    assert!(calls[0][0].content.contains("\"Acme suggested …\""));
+    let user = user_prompt(&run.model, 0);
+    assert!(user.contains("[00:00:01] Acme: So the plan is"));
+    assert!(user.contains("[00:00:09] You: I can write"));
+    assert!(!user.contains("Them:") && !user.contains("Me:"));
+    assert!(calls[1][0].content.contains("\"Acme\" is the other person"));
+}
+
+#[test]
+fn a_reply_with_the_sections_is_kept_as_is() {
+    let reply = notes_and_sections();
+    let run = run(&short_meeting(), FakeModel::new(24_576).reply(&reply));
+    assert_eq!(run.result.unwrap().markdown, reply);
+    assert_eq!(run.model.calls().len(), 1);
+}
+
+#[test]
+fn a_reply_missing_a_section_gets_both_from_the_last_pass() {
+    let notes =
+        format!("{NOTES_REPLY}\n\n## Decisions\nNone recorded.\n\n## Later\n- A topic after it.");
+    let reply = "Here are the sections.\n\n## Decisions\n- Ship on Friday.\n## Action items\nNone recorded.";
+    let run = run(
+        &short_meeting(),
+        FakeModel::new(24_576).reply(notes).reply(reply),
+    );
+    assert_eq!(
+        run.result.unwrap().markdown,
+        format!(
+            "{NOTES_REPLY}\n\n## Later\n- A topic after it.\n\n\
+             ## Decisions\n- Ship on Friday.\n## Action items\nNone recorded."
+        )
+    );
+    // The last pass saw the notes without the half-written section.
+    assert!(!user_prompt(&run.model, 1).contains("None recorded."));
+}
+
+#[test]
+fn a_last_pass_without_the_sections_fails_the_run() {
+    let run = run(
+        &short_meeting(),
+        FakeModel::new(24_576)
+            .reply(NOTES_REPLY)
+            .reply("## Decisions\n- Ship on Friday."),
+    );
+    assert_eq!(
+        run.result,
+        Err(EnhanceError::MissingSections {
+            decisions: false,
+            action_items: true
+        })
+    );
+}
+
+#[test]
+fn output_that_copies_the_transcript_with_the_prompt_labels_is_a_failed_run() {
+    let reply = "# Notes\n\
+                 [00:00:01] Acme: So the plan is to ship the new build on Friday.\n\
+                 [00:00:09] You: I can write the release notes before then.\n\
+                 [00:00:12] Acme: Yeah.\n\
+                 [00:00:13] Acme: Yeah.";
+    let input = short_meeting().with_other_side(Some("Acme"));
+    let run = run(&input, FakeModel::new(8_192).reply(reply));
+    assert!(matches!(
+        run.result,
+        Err(EnhanceError::CopiedTranscript { .. })
+    ));
+    assert_eq!(run.model.calls().len(), 1);
 }
 
 #[test]
@@ -103,22 +207,18 @@ fn empty_notes_and_no_timeline_still_make_a_prompt() {
         "[00:00:01] Them: Hello.\n[00:00:05] Me: [not transcribed]\n",
         "",
     );
-    let run = run(&input, FakeModel::new(8_192).reply(NOTES_REPLY));
+    let run = run(&input, two_replies(8_192));
     assert!(run.result.is_ok());
     let user = user_prompt(&run.model, 0);
     assert!(user.contains("## My notes\n\n(none)\n"));
-    assert!(user.contains("[00:00:05] Me: [not transcribed]"));
+    assert!(user.contains("[00:00:05] You: [not transcribed]"));
     assert!(!user.contains("typed at"));
 }
 
 #[test]
 fn notes_without_a_transcript_are_enough() {
     let input = MeetingInput::from_files("M", "d", "- an idea\n", "", "");
-    assert!(
-        run(&input, FakeModel::new(8_192).reply(NOTES_REPLY))
-            .result
-            .is_ok()
-    );
+    assert!(run(&input, two_replies(8_192)).result.is_ok());
 }
 
 #[test]
@@ -131,13 +231,15 @@ fn nothing_to_enhance_calls_no_model() {
 
 #[test]
 fn the_title_suggestion_is_absent_without_a_first_heading() {
-    let reply =
-        "## Release\n- Ship on Friday.\n## Decisions\n- Ship.\n## Action items\nNone recorded.";
-    let enhanced = run(&short_meeting(), FakeModel::new(8_192).reply(reply))
-        .result
-        .unwrap();
+    let reply = "## Release\n- Ship on Friday.";
+    let enhanced = run(
+        &short_meeting(),
+        FakeModel::new(8_192).reply(reply).reply(SECTIONS_REPLY),
+    )
+    .result
+    .unwrap();
     assert_eq!(enhanced.title, None);
-    assert_eq!(enhanced.markdown, reply);
+    assert_eq!(enhanced.markdown, format!("{reply}\n\n{SECTIONS_REPLY}"));
 }
 
 #[test]
@@ -163,17 +265,12 @@ fn empty_and_malformed_output_are_errors() {
         let run = run(&short_meeting(), FakeModel::new(8_192).reply(reply));
         assert_eq!(run.result, Err(EnhanceError::EmptyOutput), "{reply:?}");
     }
+    // A reply of only the two sections, out of order, leaves no notes.
     let run = run(
         &short_meeting(),
-        FakeModel::new(8_192).reply("# T\n- Ship on Friday."),
+        FakeModel::new(8_192).reply("## Action items\n- [ ] x\n## Decisions\nNone recorded."),
     );
-    assert_eq!(
-        run.result,
-        Err(EnhanceError::MissingSections {
-            decisions: true,
-            action_items: true
-        })
-    );
+    assert_eq!(run.result, Err(EnhanceError::EmptyOutput));
 }
 
 #[test]
@@ -220,13 +317,13 @@ fn two_hour_meeting() -> MeetingInput {
             TimelineEntry::new(3_000_000, "- Beta hiring"),
             TimelineEntry::new(5_400_000, "- Gamma launch"),
         ],
+        other_side: None,
     }
 }
 
 const PART_REPLY: &str = "# Part\n\n- Something was discussed.\n\n## Decisions\nNone recorded.\n\n\
                           ## Action items\nNone recorded.";
-const MERGE_REPLY: &str = "# Quarter planning\n\n- Alpha budget\n- Beta hiring\n- Gamma launch\n\n\
-                           ## Decisions\n- Go ahead.\n\n## Action items\n- [ ] Me: send the plan";
+const MERGE_REPLY: &str = "# Quarter planning\n\n- Alpha budget\n- Beta hiring\n- Gamma launch";
 
 #[test]
 fn a_two_hour_meeting_is_split_at_the_pauses_and_merged() {
@@ -236,11 +333,15 @@ fn a_two_hour_meeting_is_split_at_the_pauses_and_merged() {
         .reply(PART_REPLY)
         .reply(PART_REPLY)
         .reply(PART_REPLY)
-        .reply(MERGE_REPLY);
+        .reply(MERGE_REPLY)
+        .reply(SECTIONS_REPLY);
     let run = run(&input, model);
     let enhanced = run.result.unwrap();
     assert_eq!(enhanced.parts, 3);
-    assert_eq!(enhanced.markdown, MERGE_REPLY);
+    assert_eq!(
+        enhanced.markdown,
+        format!("{MERGE_REPLY}\n\n{SECTIONS_REPLY}")
+    );
     assert_eq!(enhanced.title.as_deref(), Some("Quarter planning"));
     assert_eq!(
         run.stages,
@@ -253,7 +354,7 @@ fn a_two_hour_meeting_is_split_at_the_pauses_and_merged() {
     );
 
     let calls = run.model.calls();
-    assert_eq!(calls.len(), 4);
+    assert_eq!(calls.len(), 5);
     // Every prompt fit, with room for the output (the fake refuses one that
     // does not).
     for call in calls {
@@ -301,6 +402,10 @@ fn a_two_hour_meeting_is_split_at_the_pauses_and_merged() {
     assert!(first < second && second < third);
     assert!(!merge.contains("# Part"));
     assert_eq!(merge.matches("- Something was discussed.").count(), 3);
+    // Each part's Decisions and Action items reach the merge.
+    assert_eq!(merge.matches("## Decisions\nNone recorded.").count(), 3);
+    // The merge reply had no sections, so a last pass read the merged notes.
+    assert!(user_prompt(&run.model, 4).contains(&format!("## Notes\n\n{MERGE_REPLY}\n")));
 }
 
 #[test]
@@ -330,7 +435,7 @@ fn cancel_during_a_part_stops_the_run() {
 
 #[test]
 fn a_cancel_set_before_the_run_calls_no_model() {
-    let mut model = FakeModel::new(8_192).reply(NOTES_REPLY);
+    let mut model = two_replies(8_192);
     let cancel = AtomicBool::new(true);
     let result = enhance(&short_meeting(), &mut model, |_| {}, |_| {}, &cancel);
     assert_eq!(result, Err(EnhanceError::Cancelled));
@@ -362,4 +467,44 @@ fn a_context_too_small_even_for_parts_is_refused_before_any_call() {
         })
     ));
     assert!(run.model.calls().is_empty());
+}
+
+#[test]
+fn cancel_during_the_last_pass_stops_the_run() {
+    let mut model = two_replies(24_576);
+    let cancel = AtomicBool::new(false);
+    let result = enhance(
+        &short_meeting(),
+        &mut model,
+        |_| {},
+        |text| {
+            if text.contains("## Decisions") {
+                cancel.store(true, Ordering::SeqCst);
+            }
+        },
+        &cancel,
+    );
+    assert_eq!(result, Err(EnhanceError::Cancelled));
+    assert_eq!(model.calls().len(), 2);
+}
+
+#[test]
+fn plain_lines_get_bullets_only_when_there_were_no_typed_notes() {
+    let reply = "# Plan\n\n## Release\nYou will ship on Friday.\n\n\
+                 ## Decisions\nShip on Friday.\n\n## Action items\n- [ ] You: write the notes";
+    let without_notes =
+        MeetingInput::from_files("M", "d", "", "[00:00:01] Me: We ship on Friday.\n", "");
+    let markdown = run(&without_notes, FakeModel::new(8_192).reply(reply))
+        .result
+        .unwrap()
+        .markdown;
+    assert!(markdown.contains("## Release\n- You will ship on Friday.\n"));
+    assert!(markdown.contains("## Decisions\n- Ship on Friday.\n"));
+
+    // With typed notes, their own lines are left as written.
+    let markdown = run(&short_meeting(), FakeModel::new(8_192).reply(reply))
+        .result
+        .unwrap()
+        .markdown;
+    assert_eq!(markdown, reply);
 }

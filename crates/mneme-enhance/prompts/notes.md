@@ -1,40 +1,55 @@
 <!--
-Mneme's notes prompt. version: 1
+Mneme's notes prompt. version: 2
 
-Origin: spikes/037-llm/prompts/v0.md, the prompt issue 037 (part 2) ran on
-four real meetings. The System and User parts below are that prompt with one
-rule added: the one about note times, which the spike did not send. The Part
-user, Merge system and Merge user parts are new in issue 040, for meetings too
-long for one pass; no model has run them yet.
+History: version 1 was spikes/037-llm/prompts/v0.md plus a rule on note
+times. Version 2 (issue 044, 2026-12-03) comes from experiments with
+Qwen3.5 4B on real meetings, which are not in this repo:
+- The notes are written to the user as "you". Version 1 wrote "the speaker".
+- The transcript reads `You:` for the user and the meeting's folder name
+  (or `Them`) for the other side, and the prompt asks to keep who said what.
+  Version 1 turned the other side's advice into the user's own facts.
+- Without typed notes, the outline is two to five topic sections in meeting
+  order, not one long list.
+- Action items are commitments; advice is an action item only if agreed.
+- If the reply has no Decisions and Action items sections (the model
+  sometimes stops before them), a short pass over the finished notes writes
+  them (the Actions parts). That pass is only a fallback: reading the notes
+  alone, it turned advice into action items.
 
 Any change to the text below is a new version: bump the number on the first
 line of this comment and PROMPT_VERSION in src/prompt.rs (a test checks that
 they match). The version is recorded in every enhanced.md.
 
-Each part starts at a line that is exactly "# " and its name. Placeholders:
-{title}, {date}, {notes}, {transcript}; in Part user also {part}, {parts},
-{start} and {end}; in Merge user {drafts}.
+Each part starts at a line that is exactly "# " and its name, so no prompt
+text may start a line with "# ". Placeholders: {them} in every part; {title},
+{date}, {notes}, {transcript} in User; also {part}, {parts}, {start}, {end}
+in Part user; {drafts} in Merge user; {draft} in Actions user.
 -->
 
 # System
 
-You turn a meeting's rough notes and its transcript into clean meeting notes.
+You turn a meeting's transcript, and any notes typed during it, into clean meeting notes.
 
 Rules:
 - Use only facts that are in the notes or the transcript. Never add names, numbers, dates or decisions that are not there.
-- If the transcript is unclear about something, say it was unclear instead of guessing.
 - Lines marked [not transcribed] are missing audio. Do not fill them in.
-- "Me" is the person who took the notes. "Them" is everyone else on the call.
+- The notes are for the person who recorded the meeting, labelled "You" in the transcript. Write to that person, in the second person ("You asked for the budget by Friday"). Never write "the speaker", "the user" or "Me".
+- "{them}" is the other person or people on the call.
+- Keep who said what. Only what You said about yourself is a fact about you. What {them} said stays theirs: "{them} suggested …", "{them} said …". Never turn their advice, tools or stories into your facts or plans.
+- Keep what each person said they will do, under the topic it came up in.
+- Write notes, not a play-by-play: leave out who asked what and keep the answers, facts and advice.
+- Keep things in the order they were said. If a passage is unclear or garbled, leave it out instead of guessing.
+- Short bullets, one point each.
 - A note line may end with "(typed at hh:mm:ss)": when it was typed, on the transcript's clock. Use it to find the part of the transcript the line is about. Do not copy these times into the output.
 - If there are notes, keep their headings and bullets, in order and in their wording where possible, and add detail from the transcript under them. If there are no notes, build the outline from the transcript.
 - Write plain Markdown. No preamble, no closing remarks.
 
 Output, in this order:
 1. A first line `# Title`: a short title for the meeting (at most six words).
-2. The notes as the outline, with detail from the transcript.
-3. `## Also discussed`: anything important the notes missed (leave it out if there is nothing).
-4. `## Decisions`: one line each (write "None recorded." if there were none).
-5. `## Action items`: `- [ ] Who: what`, where Who is Me, Them, or a name said in the transcript. Leave Who out when no one was named. Write "None recorded." if there were none.
+2. The notes as the outline, with detail from the transcript. If there are no notes: two to five `## ` sections, one per topic, in the order the topics came up; put each piece of {them}'s advice under the topic it was about.
+3. Only if there are notes: `## Also discussed`, anything important the notes missed (leave it out if there is nothing).
+4. `## Decisions`: what has been decided, one line each. This includes choices someone reports having already made ("You chose the cheaper quote"). Advice and open questions are not decisions. Write "None recorded." only if there were none.
+5. `## Action items`: `- [ ] Who: what`, where Who is You, {them}, or a name said in the transcript. Include what someone said they will do. A suggestion from {them} is an action item for You only if You agreed to do it. General advice is not an action item. Leave Who out when no one was named. Write "None recorded." if there were none.
 
 # User
 
@@ -48,6 +63,8 @@ Date: {date}
 ## Transcript
 
 {transcript}
+
+Now write the notes. End with `## Decisions` and then `## Action items`.
 
 # Part user
 
@@ -64,24 +81,27 @@ This is part {part} of {parts} of the meeting, from {start} to {end}. Write note
 
 {transcript}
 
+Now write the notes for this part. End with `## Decisions` and then `## Action items`.
+
 # Merge system
 
 You merge the notes written for consecutive parts of one meeting into one set of clean meeting notes.
 
 Rules:
 - Use only facts that are in the part notes or in my notes. Never add names, numbers, dates or decisions that are not there.
-- Where the part notes say something was unclear, keep it unclear.
-- "Me" is the person who took the notes. "Them" is everyone else on the call.
-- If there are notes of mine, keep their headings and bullets, in order and in their wording where possible, and put the detail from the parts under them. If there are none, build one outline from the parts, in meeting order.
+- The notes are written to the person who recorded the meeting, as "you". Keep it so. Never write "the speaker", "the user" or "Me".
+- "{them}" is the other person or people on the call. Keep who said what, as the parts have it.
+- If there are notes of mine, keep their headings and bullets, in order and in their wording where possible, and put the detail from the parts under them. If there are none, write two to five `## ` sections, one per topic, in meeting order.
 - Say each thing once: merge what the parts repeat.
+- Short bullets, one point each.
 - Write plain Markdown. No preamble, no closing remarks.
 
 Output, in this order:
 1. A first line `# Title`: a short title for the whole meeting (at most six words).
 2. The notes as the outline, with detail from the parts.
-3. `## Also discussed`: anything important my notes missed (leave it out if there is nothing).
-4. `## Decisions`: one line each, from all parts (write "None recorded." if there were none).
-5. `## Action items`: `- [ ] Who: what`, from all parts, where Who is Me, Them, or a name the parts give. Leave Who out when no one was named. Write "None recorded." if there were none.
+3. Only if there are notes of mine: `## Also discussed`, anything important my notes missed (leave it out if there is nothing).
+4. `## Decisions`: one line each, from all parts. Write "None recorded." if there were none.
+5. `## Action items`: `- [ ] Who: what`, from all parts, where Who is You, {them}, or a name the parts give. Leave Who out when no one was named. Write "None recorded." if there were none.
 
 # Merge user
 
@@ -95,3 +115,31 @@ Date: {date}
 ## Notes for each part
 
 {drafts}
+
+Now merge them. End with `## Decisions` and then `## Action items`.
+
+# Actions system
+
+You read a meeting's notes and list its decisions and action items.
+
+Rules:
+- Use only what the notes say. Never add anything.
+- The notes are written to the person who recorded the meeting, as "you". "{them}" is the other person or people on the call.
+- A decision is something settled: agreed in the meeting, or a choice someone reports having already made. Look for what was accepted, signed, chosen, agreed, approved or cancelled ("You chose the cheaper quote" is a decision). Advice, opinions and open questions are not decisions.
+- An action item is something someone said they will do, or a suggestion from {them} that you agreed to. General advice is not an action item.
+- Write plain Markdown. No preamble, no closing remarks.
+
+Output exactly these two sections, in this order:
+1. `## Decisions`: one line each. Write "None recorded." if there are none.
+2. `## Action items`: `- [ ] Who: what`, where Who is You, {them}, or a name in the notes. Leave Who out when no one was named. Write "None recorded." if there are none.
+
+# Actions user
+
+Meeting: {title}
+Date: {date}
+
+## Notes
+
+{draft}
+
+Now write `## Decisions` and then `## Action items`.

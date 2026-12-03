@@ -119,7 +119,18 @@ pub struct MeetingInput {
     pub transcript: Vec<TranscriptLine>,
     /// The note timeline, in file order. Empty when there is none.
     pub timeline: Vec<TimelineEntry>,
+    /// What to call the other side in the prompt: the name of the folder
+    /// (collection) the meeting is in, such as "Acme" or "Acme". `None`
+    /// for a meeting in no folder. Only the name is sent, never a path
+    /// (PRD 07).
+    pub other_side: Option<String>,
 }
+
+/// What the prompt calls the other side when the meeting is in no folder.
+pub const THEM: &str = "Them";
+
+/// The longest folder name used as the other side's label, in characters.
+pub const OTHER_SIDE_MAX_CHARS: usize = 40;
 
 impl MeetingInput {
     /// Builds the input from the files' contents: the notes body (without
@@ -138,6 +149,38 @@ impl MeetingInput {
             notes: notes_body.into(),
             transcript: parse_transcript(transcript),
             timeline: parse_timeline(timeline),
+            other_side: None,
+        }
+    }
+
+    /// The same input with the other side named `name` (a folder name).
+    pub fn with_other_side(mut self, name: Option<impl Into<String>>) -> Self {
+        self.other_side = name.map(Into::into);
+        self
+    }
+
+    /// The other side's label in the prompt: the folder name on one line,
+    /// with spaces collapsed and `:` `[` `]` taken out (they would confuse
+    /// the transcript's `[hh:mm:ss] Label:` form), cut to
+    /// [`OTHER_SIDE_MAX_CHARS`]. [`THEM`] when there is no usable name, or
+    /// when it would read as the user's own label.
+    pub fn them(&self) -> String {
+        let Some(name) = &self.other_side else {
+            return THEM.to_owned();
+        };
+        let cleaned: String = name
+            .chars()
+            .map(|c| if matches!(c, ':' | '[' | ']') { ' ' } else { c })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let cut: String = cleaned.chars().take(OTHER_SIDE_MAX_CHARS).collect();
+        let cut = cut.trim();
+        if cut.is_empty() || ["you", "me"].contains(&cut.to_lowercase().as_str()) {
+            THEM.to_owned()
+        } else {
+            cut.to_owned()
         }
     }
 }
@@ -145,6 +188,19 @@ impl MeetingInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_other_side_is_the_folder_name_on_one_safe_line() {
+        let input = |name: Option<&str>| MeetingInput::default().with_other_side(name);
+        assert_eq!(input(None).them(), "Them");
+        assert_eq!(input(Some("Acme")).them(), "Acme");
+        assert_eq!(input(Some("  Acme \n Corp ")).them(), "Acme Corp");
+        assert_eq!(input(Some("Q3: [draft]")).them(), "Q3 draft");
+        assert_eq!(input(Some("   ")).them(), "Them");
+        assert_eq!(input(Some("you")).them(), "Them");
+        assert_eq!(input(Some("Me")).them(), "Them");
+        assert_eq!(input(Some(&"x".repeat(60))).them(), "x".repeat(40));
+    }
 
     #[test]
     fn transcript_lines_parse_and_sort_and_bad_lines_are_skipped() {

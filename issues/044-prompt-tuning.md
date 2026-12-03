@@ -1,6 +1,6 @@
 # 044: Prompt tuning on real meetings and fixed test transcripts
 
-Status: todo · PRD: [07](../prds/07-enhanced-notes.md) · Lane: enhance · Depends on: 042 · Owns: the prompt file and test data in `crates/mneme-enhance/`
+Status: in progress · PRD: [07](../prds/07-enhanced-notes.md) · Lane: enhance · Depends on: 042 · Owns: the prompt file and test data in `crates/mneme-enhance/`
 
 ## Goal
 
@@ -25,4 +25,47 @@ Notes good enough to trust: the user's outline kept, nothing invented, decisions
 
 ## Result
 
-Not started.
+### Prompt version 2 (2026-12-03)
+
+Francesco read the version 1 notes of a real 32-minute meeting, A (no typed notes, Qwen3.5 4B on this Mac), and asked for "you" in place of "the speaker". Three agents then looked at it: a claim-by-claim audit against the transcript, a prompt design, and runs of Qwen3.5 4B through the real pipeline on A and a 19-minute meeting of another kind, B. Their outputs and the meetings stay on Francesco's Mac; only what was learned is here.
+
+What version 1 got wrong on A: of 31 claims, 4 wrong, 2 garbled, 1 invented and 2 credited to the wrong person; "the speaker" throughout; the other person's advice and tools turned into the user's own facts; an order of events reversed; one flat list; Decisions "None recorded" though a decision was reported.
+
+What the runs showed (one greedy run each, so a difference of one to three errors is within noise; changing only the meeting title moved the output a lot):
+
+| Change | Effect |
+| --- | --- |
+| Write to the user as "you" | Fixed the voice in every run |
+| Name the other side and say "keep who said what" | Stopped the other side's advice becoming the user's facts. Relabelling the transcript alone did not |
+| Two to five topic sections in meeting order | Replaced the flat list |
+| Define action items as commitments | Left only the real items; advice stopped turning into tasks |
+| Define decisions, with an example | No effect: every run still wrote "None recorded" |
+| Longer outline rules | The model stopped before Decisions and Action items in 3 of 11 runs, which fails the run |
+| A 700-word prompt | The model followed the first rules and dropped the later ones |
+| Joining each speaker's lines into turns | 33% faster and a shorter prompt, but more claims credited to the wrong person. Not adopted |
+
+Version 2 therefore:
+- Writes to the user as "you". The transcript reaches the model as `You:` and the other side's name: the meeting's folder name, or `Them` (PRD 07 changed to allow the folder's name, never its path).
+- Asks to keep who said what, to write notes rather than a play-by-play, things in order, short bullets, and two to five topic sections when there are no notes, with the other side's advice under its topic.
+- Defines action items as commitments: advice only if the user agreed to it.
+- Keeps Decisions and Action items in the same pass, with a reminder after the transcript. If they are missing or out of order, a last, short pass writes them from the finished notes (about 3–7 s) instead of failing the run.
+- Puts `- ` in front of plain lines when there were no typed notes, since the model sometimes drops the list markers.
+- Stays short: the notes prompt is about 200 words longer than version 1.
+
+Tried on the way and dropped: Decisions and Action items always from the separate pass. It made every section appear, but reading only the notes the model turned the other side's advice into 11 action items instead of 3, and Decisions stayed empty.
+
+Version 2 with Qwen3.5 4B on this Mac (one greedy run each):
+
+| Run | Time | Result |
+| --- | --- | --- |
+| A, current title | 48 s | "You" throughout; advice credited to the other side; 4 topic sections; the 3 real action items; about 2 small errors (a garbled schedule, one point credited to the wrong side) |
+| A, original title | 51 s | Same voice and attribution and the same 3 action items, but one long section (the sections rule ignored) and some play-by-play; about 3 errors |
+| B | 29 s | 5 topic sections, 3 action items, one of them a stretch |
+
+What is still weak: Decisions are "None recorded." in every run of every version, even for a choice reported in the meeting; a 4B model seems not to follow that rule. And single runs vary a lot with small input changes, so a version should be judged over several meetings.
+
+### Still to do
+
+- Francesco re-enhances A in the app and reads it.
+- The test meetings in `tests/data/` and the integration test (scope 1 and 3).
+- A script that runs the bundled model over a list of real meetings on this Mac and saves the outputs in an ignored folder, so prompt versions can be compared over several meetings rather than one.

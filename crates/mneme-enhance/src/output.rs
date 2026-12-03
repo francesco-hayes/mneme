@@ -6,7 +6,7 @@ use mneme_core::parse_timestamp;
 
 use crate::bleed::words;
 use crate::error::EnhanceError;
-use crate::input::TranscriptLine;
+use crate::input::{OTHER_SIDE_MAX_CHARS, TranscriptLine};
 
 /// A transcript line counts as copied out only if it has at least this many
 /// words: a short phrase in notes can match a line by chance.
@@ -107,6 +107,11 @@ pub fn check_sections(text: &str) -> Result<(), EnhanceError> {
     }
 }
 
+/// Whether `line` is the `Decisions` heading, as [`check_sections`] reads it.
+pub fn is_decisions_heading(line: &str) -> bool {
+    heading_name(line).as_deref() == Some("decisions")
+}
+
 /// The lowercase name of a heading line: `## Decisions` and `**Decisions:**`
 /// are both `decisions`.
 fn heading_name(line: &str) -> Option<String> {
@@ -143,24 +148,110 @@ fn strip_list_marker(line: &str) -> &str {
     line
 }
 
-/// The text after `[hh:mm:ss] Me:` or `[hh:mm:ss] Them:`, if the line
-/// starts so.
+/// The text after `[hh:mm:ss] Label:`, if the line starts so. The label is
+/// `Me` or `Them` as in the files, or `You` and the other side's name as in
+/// the prompt.
 fn strip_transcript_prefix(line: &str) -> Option<&str> {
     let (timestamp, rest) = line.strip_prefix('[')?.split_once(']')?;
     parse_timestamp(timestamp.trim()).ok()?;
     strip_speaker(rest.trim_start())
 }
 
+/// The text after a speaker label, `Label: text`: a label of at most
+/// [`OTHER_SIDE_MAX_CHARS`] characters and four words, with no bracket.
 fn strip_speaker(line: &str) -> Option<&str> {
-    line.strip_prefix("Me:")
-        .or_else(|| line.strip_prefix("Them:"))
-        .map(str::trim_start)
+    let (label, rest) = line.split_once(':')?;
+    let label = label.trim();
+    let fits = !label.is_empty()
+        && label.chars().count() <= OTHER_SIDE_MAX_CHARS
+        && label.split_whitespace().count() <= 4
+        && !label.contains(['[', ']', '`', '*']);
+    fits.then(|| rest.trim_start())
+}
+
+/// Notes with a `- ` in front of every plain line, for a meeting without
+/// typed notes: the model sometimes writes one point per line without a
+/// list marker, which Markdown would join into one paragraph. Headings,
+/// list items, quotes, tables, code and blank lines are left as they are.
+pub fn bullet_plain_lines(text: &str) -> String {
+    let mut in_code = false;
+    text.lines()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") {
+                in_code = !in_code;
+                return line.to_owned();
+            }
+            let numbered = {
+                let digits = trimmed.len()
+                    - trimmed
+                        .trim_start_matches(|c: char| c.is_ascii_digit())
+                        .len();
+                digits > 0 && trimmed[digits..].starts_with(". ")
+            };
+            let plain = !in_code
+                && !trimmed.is_empty()
+                && !numbered
+                && !["#", "- ", "* ", "+ ", ">", "|"]
+                    .iter()
+                    .any(|marker| trimmed.starts_with(marker))
+                && !(trimmed.starts_with("**") && trimmed.ends_with("**"));
+            if plain {
+                format!("- {trimmed}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The notes without any `Decisions` or `Action items` section the model
+/// wrote anyway: those come from the last pass. A section runs from its
+/// heading to the next heading of another name.
+pub fn without_sections(text: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    let mut skipping = false;
+    for line in text.lines() {
+        match heading_name(line).as_deref() {
+            Some("decisions" | "action items") => skipping = true,
+            Some(_) => skipping = false,
+            None => {}
+        }
+        if !skipping {
+            out.push(line);
+        }
+    }
+    out.join("\n").trim().to_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use mneme_core::Speaker;
+
+    #[test]
+    fn plain_lines_get_a_bullet_and_everything_else_is_left() {
+        let text = "# Title\n\n## Topic\nYou asked for the budget.\n  Acme agreed.\n- Already a bullet\n\
+                    1. Numbered\n> Quote\n| a | b |\n**Bold heading**\n```\ncode line\n```\n\n\
+                    ## Action items\n- [ ] You: send it";
+        assert_eq!(
+            bullet_plain_lines(text),
+            "# Title\n\n## Topic\n- You asked for the budget.\n- Acme agreed.\n- Already a bullet\n\
+             1. Numbered\n> Quote\n| a | b |\n**Bold heading**\n```\ncode line\n```\n\n\
+             ## Action items\n- [ ] You: send it"
+        );
+    }
+
+    #[test]
+    fn a_section_heading_starts_and_ends_what_is_dropped() {
+        let text =
+            "# T\n\n## Topic\n- a\n\n## Decisions\nNone.\n## Action items\n- [ ] x\n## Later\n- b";
+        assert_eq!(
+            without_sections(text),
+            "# T\n\n## Topic\n- a\n\n## Later\n- b"
+        );
+    }
 
     fn transcript() -> Vec<TranscriptLine> {
         vec![

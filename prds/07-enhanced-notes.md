@@ -92,7 +92,7 @@ The user picks one source in Settings. All three share the prompt, the long-meet
 - The API key is stored in the macOS Keychain, never in `settings.json`, logs or error messages, and is sent only to the host it was saved with.
 - HTTPS is required except for loopback (`localhost`, `127.0.0.1`, `::1`) and private network addresses (`10.*`, `172.16–31.*`, `192.168.*`, `*.local`).
 - Redirects to another host are not followed.
-- Only the prompt is sent: notes, note times, transcript, title and date. No folder paths, settings or other meetings.
+- Only the prompt is sent: notes, note times, transcript, title, date, and the name of the meeting's folder (to name the other side). No folder paths, settings or other meetings.
 - Timeouts: 10 s to connect, 120 s without a new token. Errors show the host and the server's status and message.
 - The context size is required, because some servers (Ollama by default) cut a long prompt silently instead of failing. Settings says so next to the field.
 
@@ -107,8 +107,9 @@ The user picks one source in Settings. All three share the prompt, the long-meet
 - The prompt gets:
   1. The notes body from `notes.md`, without frontmatter.
   2. The time each note line was first typed, from `notes-timeline.jsonl`. A line's time is the earliest entry whose text equals the final line or is a prefix of it, so a line that grew across autosaves counts from its first draft (as decided 2026-11-12). Lines typed after the meeting have no time and are passed without one.
-  3. The transcript as `[hh:mm:ss] Me|Them: text` lines, with gap markers kept so the model knows audio is missing. A line that repeats the other speaker's line within a few seconds (speaker bleed when there are no headphones) is dropped, keeping the first.
+  3. The transcript as `[hh:mm:ss] You|<other side>: text` lines, with gap markers kept so the model knows audio is missing. The files say `Me` and `Them`; the prompt says `You`, so the notes are written to the user, and names the other side after the meeting's folder ("Acme", "Design team"), or `Them` for a meeting in no folder (decided 2026-12-03, issue 044). A line that repeats the other speaker's line within a few seconds (speaker bleed when there are no headphones) is dropped, keeping the first.
   4. The meeting title and date.
+  5. The name of the meeting's folder, if it is in one: the name only, never its path.
 - Prompt building is plain Rust in its own crate (`mneme-enhance`), with no model in the loop, so it is fully unit tested.
 - The prompt text lives in one file in the repo with a version number. The version is recorded in each output.
 
@@ -121,13 +122,15 @@ The user picks one source in Settings. All three share the prompt, the long-meet
 
 ### What comes out
 
-- Markdown, in this order:
+- Markdown, written to the user as "you", in this order:
   - My notes as the outline: my headings and bullets keep their order and wording where possible, with detail from the transcript added under them.
   - Anything important the notes missed, under a heading of its own.
-  - **Decisions**: one line each.
-  - **Action items**: `- [ ] Who: what`, where Who is Me, Them, or a name said in the transcript. Leave it out when no one was named.
-- The model may only use facts from the notes and transcript. When the transcript is unclear it says so instead of guessing. Gap markers in the transcript are not filled in.
-- If notes are empty, the outline comes from the transcript alone.
+  - **Decisions**: one line each, including choices someone reports having already made.
+  - **Action items**: `- [ ] Who: what`, where Who is You, the other side, or a name said in the transcript. Leave it out when no one was named. Advice is an action item only if the user agreed to it.
+- Who said what is kept: the other side's advice stays theirs ("Acme suggested…") and never becomes the user's own fact or plan.
+- The model may only use facts from the notes and transcript. When the transcript is unclear it leaves the passage out instead of guessing. Gap markers in the transcript are not filled in.
+- If notes are empty, the outline is two to five topic sections from the transcript, in meeting order, one `- ` bullet per line (added in code where the model leaves it out).
+- If the reply has no Decisions and Action items sections, or has them out of order, a last, short pass writes them from the finished notes instead of failing the run. Qwen3.5 4B sometimes stops before those sections (issue 044). It is only a fallback: reading the notes alone, the model turned advice into action items.
 - A first line `# Title` suggests a title.
 - Output that copies transcript lines instead of writing notes is a failed run with its own error, and is not saved.
 
@@ -234,6 +237,8 @@ PRD 00, the README and `scripts/audit-local-only.sh` say the model downloader is
 | Ask once per host, or every time for hosts off the local network | Once per host |
 | Show which lines are mine and which the model added | Not in this version |
 | Keep the previous `enhanced.md` when re-running | No; ask first if it was edited |
+| Send the meeting's folder name to the model | Decided 2026-12-03: yes, the name only (never the path), to name the other side; it was "no folder information" before |
+| Notes voice | Decided 2026-12-03: written to the user as "you" |
 
 ## Proposed issues
 
