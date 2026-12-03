@@ -9,7 +9,7 @@
   margin: var(--space-2) 0 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
-  background: var(--color-accent-soft);
+  background: var(--color-highlight);
   font-size: var(--text-small);
 }
 
@@ -38,7 +38,6 @@
 .radio {
   flex: none;
   margin: 2px 0 0;
-  accent-color: var(--color-accent);
 }
 
 .optionText {
@@ -170,8 +169,5 @@
 }
 
 .switch {
-  width: 16px;
-  height: 16px;
   margin: 0;
-  accent-color: var(--color-accent);
 }

@@ -42,7 +42,7 @@
   flex: none;
   width: 12px;
   height: 12px;
-  color: var(--color-accent);
+  color: var(--color-text);
 }
 
 .live {
