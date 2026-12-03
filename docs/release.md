@@ -111,7 +111,7 @@ On a GitHub-hosted Apple Silicon Mac (`macos-15`), after a quick check on Linux 
 2. Installs Node 24, pnpm (the version in `package.json`) and stable Rust, checks the version again, and runs the [local-only audit](#local-only-audit).
 3. Imports the certificate into a temporary keychain with a random password, adds Apple's Developer ID intermediate certificate if the `.p12` lacks it, and deletes the `.p12` file.
 4. Builds with `pnpm tauri build --config src-tauri/tauri.release.conf.json`, the same overlay as `scripts/release.sh`. Tauri signs the app and llama.cpp's six dylibs with the identity, with the hardened runtime and `src-tauri/Entitlements.plist`. Only the identity's name reaches this step, so Tauri does not notarize on its own.
-5. Checks the signatures as `scripts/release.sh` does: valid, Developer ID Application, hardened runtime, the six dylibs signed by the app's team and no other dylib beside them.
+5. Checks the signatures as `scripts/release.sh` does: valid, Developer ID Application, hardened runtime, the six dylibs signed by the app's team and no other dylib beside them. Then runs `scripts/check-bundle-links.sh`: the app and the six dylibs may link only each other and macOS's own libraries. A library from the runner, such as Homebrew's OpenSSL, is missing on most Macs and stops the app at launch; 0.2.1 shipped that way.
 6. Zips the app and sends it to Apple with `scripts/notarize.sh` (`xcrun notarytool submit --wait` with the App Store Connect API key). Anything but `Accepted` prints the notary log and stops the run. It staples the ticket to the app and requires Gatekeeper (`spctl --assess`) to report `source=Notarized Developer ID`. If Gatekeeper's assessments are off on the runner, it turns them on first, so this check means something.
 7. Makes the disk image with `hdiutil`: the stapled app and a link to Applications. Signs it with the identity, notarizes and staples it the same way, and requires Gatekeeper to report it as `Notarized Developer ID` too.
 8. Deletes the temporary keychain and the key files. This step runs even when an earlier one fails or the run is cancelled.
@@ -214,7 +214,7 @@ If anything is missing the script lists what and exits with status 1 before buil
 
 1. Runs the [local-only audit](#local-only-audit) and stops if it fails.
 2. Builds with `pnpm tauri build --config src-tauri/tauri.release.conf.json`. Tauri signs the app with `APPLE_SIGNING_IDENTITY` and the hardened runtime. The notary variables are hidden from this step so that Tauri does not notarize on its own; the script does it, in one place, with checks.
-3. Verifies the signature: valid, made by a Developer ID Application certificate, hardened runtime flag set.
+3. Verifies the signature: valid, made by a Developer ID Application certificate, hardened runtime flag set. Checks llama.cpp's six dylibs the same way, then runs `scripts/check-bundle-links.sh` so no binary links a library from this Mac (such as Homebrew's OpenSSL) that another Mac may not have.
 4. Zips the app and submits it with `xcrun notarytool submit --wait`. If Apple's answer is not `Accepted`, it prints the notary log and stops.
 5. Staples the ticket to the app (`xcrun stapler staple`), validates it, and asks Gatekeeper (`spctl --assess`).
 6. Writes `target/release/bundle/macos/Mneme-<version>-arm64.zip` and prints its SHA-256.
