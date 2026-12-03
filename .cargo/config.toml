@@ -4,3 +4,12 @@
 # dependencies are not rebuilt when switching between the two.
 [env]
 MACOSX_DEPLOYMENT_TARGET = "14.4"
+
+# llama.cpp's `common` library carries an HTTPS client (cpp-httplib) that
+# links whatever OpenSSL CMake finds. On a Mac with Homebrew that is
+# /opt/homebrew/opt/openssl@N, which the bundled libllama-common.0.dylib then
+# needs at launch: 0.2.1, built on a runner with openssl@4, would not open on
+# a Mac without it. Mneme never downloads through llama.cpp (and is
+# local-only, see scripts/audit-local-only.sh), so CMake is told not to look.
+# llama-cpp-sys-2's build script passes every CMAKE_* variable on to CMake.
+CMAKE_DISABLE_FIND_PACKAGE_OpenSSL = "TRUE"

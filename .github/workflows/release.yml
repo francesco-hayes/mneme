@@ -178,7 +178,12 @@ jobs:
           rustup default stable
           rustc --version
 
+      # prefix-key changes when a cached build must not be reused: v1 drops
+      # llama.cpp builds made before OpenSSL was turned off (.cargo/config.toml),
+      # whose build script does not rerun when that setting changes.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
 
       - name: Check the tag matches the app version
         run: |
@@ -292,6 +297,12 @@ jobs:
             fi
           done
           echo "The app and the six dylibs are signed by team $team, hardened runtime on."
+
+      # The same check as scripts/release.sh, step 3c: no binary may link a
+      # library from the runner (such as Homebrew's OpenSSL) that a user's Mac
+      # may not have.
+      - name: Check the linked libraries
+        run: scripts/check-bundle-links.sh "$APP"
 
       - name: Write the notary key
         env:

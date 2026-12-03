@@ -255,6 +255,14 @@ else
     echo "  (then: confirm each is signed by Developer ID Application with the app's team identifier, and no other dylib is there)"
 fi
 
+# --- 3c. Check the linked libraries ------------------------------------------
+# Every binary may link only the app's own dylibs and macOS's. A library from
+# this Mac (Homebrew's OpenSSL, say) stops the app at launch on a Mac without
+# it, as 0.2.1 did.
+echo
+echo "3c. Check the linked libraries"
+run scripts/check-bundle-links.sh "$APP"
+
 # --- 4. Notarize -------------------------------------------------------------
 echo
 echo "4. Notarize (uploads the app to Apple and waits for the verdict)"
