@@ -1,6 +1,6 @@
 # Building, signing and releasing Mneme
 
-**A notarized release cannot be made yet.** It needs a paid Apple Developer account, which does not exist for this project at the time of writing (2026-11-12). The release script and its config are written and checked in dry-run mode only; they have never signed anything or contacted Apple. The dev-signing script has also not been run: creating the keychain identity is a step for the person who owns the Mac. Everything else on this page (unsigned builds, the [GitHub release](#github-release) of an unsigned app, the local-only audit) works today.
+**Notarized releases work, by hand only.** On 2026-12-03 `scripts/release.sh` made the first one (0.2.0-beta.1), signed with the Alowh LLC Developer ID: Apple accepted it, the ticket was stapled, and Gatekeeper reported "Notarized Developer ID" on the build Mac. Not yet checked: opening that zip on a second Mac. The [GitHub release](#github-release) workflow still builds an ad hoc signed, unnotarized app; moving it to Developer ID needs the certificate and a notary key stored as repository secrets. The dev-signing script has not been run.
 
 Contents: [Build](#build) · [Dev signing](#dev-signing) · [GitHub release](#github-release) · [Release](#release) · [Local-only audit](#local-only-audit) · [Wi-Fi-off test](#wi-fi-off-test) · [Before a release](#before-a-release) · [Manual test list](#manual-test-list)
 
@@ -303,4 +303,4 @@ Issues with no manual checks: 001, 005, 006, 007, 010 to 020, 026.
 
 - [ ] Run the dev-signing script; rebuild twice; macOS does not re-ask for mic or system audio permission.
 - [ ] With Wi-Fi off and a model installed: record, stop, read the transcript. (The [Wi-Fi-off test](#wi-fi-off-test) above.)
-- [ ] Once a Developer ID exists: the release script produces a notarized app that opens on another Mac.
+- [ ] Once a Developer ID exists: the release script produces a notarized app that opens on another Mac. (Partly done on 2026-12-03: notarized, stapled, Gatekeeper accepts it on the build Mac. Not yet opened on another Mac.)
