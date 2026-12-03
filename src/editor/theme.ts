@@ -1,8 +1,8 @@
-// How the notes editor looks: styled raw Markdown.
+// How the notes editor looks: Markdown styled where it stands.
 //
-// Every marker the user types stays in the text and stays visible, dimmed;
-// headings, bold, italic, inline code and links are styled where they stand.
-// Nothing is hidden or replaced, so what is on screen is what is in the file.
+// Headings, bold, italic, inline code and links are styled in place, and the
+// markers are dimmed. Live preview (livePreview.ts) hides the markers away
+// from the cursor; on the cursor's line they show, styled by these rules.
 //
 // These rules are CodeMirror's own (it turns them into a stylesheet, see
 // NotesEditor.tsx). They use the design tokens from styles/tokens.css, which
@@ -32,6 +32,10 @@ const layout = EditorView.theme({
     overflowY: "auto",
   },
   ".cm-content": {
+    // How far each line's text sits from the pane's edges: a readable
+    // measure, centered (see .cm-line). A variable so the quote bar can use it.
+    "--line-inset":
+      "max(var(--space-6), calc((100% - var(--content-width)) / 2))",
     // Room under the last line, so typing does not happen on the bottom edge.
     padding: "var(--space-6) 0 30vh",
     caretColor: "var(--color-text)",
@@ -44,7 +48,44 @@ const layout = EditorView.theme({
   ".cm-line": {
     // A readable measure, centered. It is padding on each line, not a maximum
     // width on the text, so that a click beside the text lands in the editor.
-    padding: "0 max(var(--space-6), calc((100% - var(--content-width)) / 2))",
+    padding: "0 var(--line-inset)",
+  },
+  // Live preview (livePreview.ts).
+  ".cm-lp-bullet": {
+    color: "var(--color-text-secondary)",
+  },
+  ".cm-lp-checkbox": {
+    margin: "0 0.1em 0 0",
+    verticalAlign: "-0.1em",
+    width: "1em",
+    height: "1em",
+    accentColor: "var(--color-text)",
+    cursor: "pointer",
+  },
+  ".cm-lp-checkbox:disabled": {
+    cursor: "default",
+  },
+  ".cm-lp-done": {
+    color: "var(--color-text-tertiary)",
+    textDecoration: "line-through",
+  },
+  // A bar beside quoted lines, drawn as a background so the line's own
+  // padding (the centered measure) is untouched apart from the indent.
+  ".cm-line.cm-lp-quote": {
+    paddingLeft: "calc(var(--line-inset) + 1em)",
+    backgroundImage:
+      "linear-gradient(var(--color-control-border), var(--color-control-border))",
+    backgroundRepeat: "no-repeat",
+    backgroundOrigin: "content-box",
+    backgroundSize: "3px 100%",
+    backgroundPosition: "-1em 0",
+  },
+  ".cm-lp-rule": {
+    display: "inline-block",
+    width: "100%",
+    height: "1px",
+    verticalAlign: "middle",
+    backgroundColor: "var(--color-line)",
   },
   ".cm-placeholder": {
     color: "var(--color-text-tertiary)",
