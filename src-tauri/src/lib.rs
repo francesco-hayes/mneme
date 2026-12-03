@@ -22,6 +22,10 @@ mod tray;
 
 use commands::AppState;
 
+// A direct dependency only so this crate's build script runs after
+// llama.cpp's and can stage its dylibs for the bundle (build.rs).
+use llama_cpp_sys_2 as _;
+
 /// File in the app data folder that the running copy keeps locked.
 const INSTANCE_LOCK_FILE: &str = "mneme.lock";
 
@@ -263,6 +267,39 @@ mod tests {
             assert!(
                 text.contains("transcribed on this Mac and then discarded"),
                 "{key}: {text}"
+            );
+        }
+    }
+
+    /// Issue 042: llama.cpp's six dylibs go in Contents/Frameworks, staged
+    /// by build.rs, under the names the binary loads by @rpath.
+    #[test]
+    fn the_notes_engine_dylibs_are_bundled_as_frameworks() {
+        let config = config();
+        let frameworks: Vec<&str> = config["bundle"]["macOS"]["frameworks"]
+            .as_array()
+            .expect("frameworks are listed")
+            .iter()
+            .map(|f| f.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            frameworks,
+            [
+                "frameworks/libllama.0.dylib",
+                "frameworks/libllama-common.0.dylib",
+                "frameworks/libggml.0.dylib",
+                "frameworks/libggml-base.0.dylib",
+                "frameworks/libggml-cpu.0.dylib",
+                "frameworks/libggml-metal.0.dylib",
+            ]
+        );
+        // build.rs stages exactly these.
+        let build = include_str!("../build.rs");
+        for name in &frameworks {
+            let lib = name.trim_start_matches("frameworks/");
+            assert!(
+                build.contains(&format!("\"{lib}\"")),
+                "build.rs does not stage {lib}"
             );
         }
     }

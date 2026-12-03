@@ -319,6 +319,10 @@ impl Host for TestHost {
     fn list_server_models(&self, base_url: &str, key: Option<&ApiKey>) -> Result<Vec<String>> {
         self.notes.list(base_url, key)
     }
+
+    fn pick_model_file(&self) -> Option<PathBuf> {
+        self.notes.picked.lock().unwrap().clone()
+    }
 }
 
 /// A temp app data folder and Documents folder, and a core opened on them.
@@ -376,10 +380,13 @@ impl Fixture {
         let mut host = TestHost::new(Self::meetings_root(&dir));
         tune(&mut host);
         let host = Arc::new(host);
+        let notes_models =
+            ModelStore::open_notes(Self::data_dir(&dir).join(NOTES_MODELS_DIR)).unwrap();
         let core = AppCore::open_with(
             &Self::data_dir(&dir),
             &Self::documents_dir(&dir),
             models,
+            notes_models,
             Arc::clone(&host) as Arc<dyn Host>,
             tick,
         )

@@ -31,8 +31,8 @@ use crate::permissions::{self, RequestAction, StartDecision, SystemAudioSeen};
 
 mod enhance;
 pub use enhance::{
-    CANCELLED_BY_MEETING, ModelPlan, NEEDS_HOST_APPROVAL, NEEDS_REPLACE_CONFIRM, OpenedModel,
-    ServerModel, ServerPlan,
+    BundledModel, CANCELLED_BY_MEETING, ModelPlan, NEEDS_HOST_APPROVAL, NEEDS_REPLACE_CONFIRM,
+    OpenedModel, ServerModel, ServerPlan,
 };
 
 /// Errors cross to the UI as one readable sentence.
@@ -40,6 +40,10 @@ pub type Result<T> = std::result::Result<T, String>;
 
 /// Folder inside the app data folder that holds the model files.
 pub const MODELS_DIR: &str = "models";
+/// Folder inside the app data folder that holds Mneme's list of notes
+/// models. Not the Whisper folder: opening a model store deletes the
+/// `.part` files in its folder, so two stores never share one.
+pub const NOTES_MODELS_DIR: &str = "notes-models";
 /// Folder inside Documents that holds the meetings unless the settings say
 /// otherwise.
 pub const MEETINGS_DIR: &str = "Mneme";
@@ -124,6 +128,9 @@ pub trait Host: Send + Sync + 'static {
     fn open_notes_model(&self, plan: ModelPlan) -> Result<OpenedModel>;
     /// The models a notes server offers (`GET /v1/models`).
     fn list_server_models(&self, base_url: &str, key: Option<&ApiKey>) -> Result<Vec<String>>;
+    /// Shows the native picker for a `.gguf` file and blocks until it is
+    /// closed. `None` when nothing was picked.
+    fn pick_model_file(&self) -> Option<PathBuf>;
 }
 
 /// A meeting that is being recorded or stopped.
@@ -253,6 +260,8 @@ pub struct AppCore {
     host: Arc<dyn Host>,
     settings: SettingsStore,
     models: ModelStore,
+    /// Mneme's list of notes models, in their own folder.
+    notes_models: ModelStore,
     /// One store per meetings root, kept for the life of the process and
     /// replaced only when the root changes.
     store: Mutex<Arc<Store>>,
@@ -294,14 +303,25 @@ impl AppCore {
         std::fs::create_dir_all(app_data_dir)
             .map_err(|e| format!("Could not create {}: {e}", app_data_dir.display()))?;
         let models = ModelStore::open(app_data_dir.join(MODELS_DIR)).map_err(msg)?;
-        Self::open_with(app_data_dir, documents_dir, models, host, TICK)
+        let notes_models =
+            ModelStore::open_notes(app_data_dir.join(NOTES_MODELS_DIR)).map_err(msg)?;
+        Self::open_with(
+            app_data_dir,
+            documents_dir,
+            models,
+            notes_models,
+            host,
+            TICK,
+        )
     }
 
-    /// [`open`](Self::open) with a given model store and state interval.
+    /// [`open`](Self::open) with given model stores (Whisper, notes) and
+    /// state interval.
     pub fn open_with(
         app_data_dir: &Path,
         documents_dir: &Path,
         models: ModelStore,
+        notes_models: ModelStore,
         host: Arc<dyn Host>,
         tick: Duration,
     ) -> Result<Arc<Self>> {
@@ -319,6 +339,7 @@ impl AppCore {
             host,
             settings,
             models,
+            notes_models,
             store: Mutex::new(store),
             recording: Mutex::new(Recording::Idle),
             changed: Condvar::new(),
@@ -1051,7 +1072,20 @@ impl AppCore {
     /// Starts a download and returns at once; progress and the outcome
     /// arrive as download progress events. An installed model may be the
     /// one a start now picks, so the pick is warmed up.
+    ///
+    /// A notes model id (Mneme's list) downloads into the notes folder with
+    /// the same progress events, and warms nothing up.
     pub fn download_model(self: &Arc<Self>, id: &str) -> Result<()> {
+        if is_notes_model(id) {
+            let host = Arc::clone(&self.host);
+            return self
+                .notes_models
+                .start_download(id, move |progress| {
+                    host.download_progress(&progress.into());
+                })
+                .map(drop)
+                .map_err(msg);
+        }
         let host = Arc::clone(&self.host);
         // Weak: a download does not keep the core alive.
         let core = Arc::downgrade(self);
@@ -1070,13 +1104,22 @@ impl AppCore {
     }
 
     pub fn cancel_download(&self, id: &str) {
-        self.models.cancel_download(id);
+        if is_notes_model(id) {
+            self.notes_models.cancel_download(id);
+        } else {
+            self.models.cancel_download(id);
+        }
     }
 
     /// Deletes a model file. Refused for the model the current recording
     /// uses. A warm engine of it is freed first. Deleting the default model
     /// clears the default. Then the pick is warmed up again.
+    ///
+    /// A notes model is refused while an enhancement uses it.
     pub fn delete_model(self: &Arc<Self>, id: &str) -> Result<()> {
+        if is_notes_model(id) {
+            return self.delete_notes_model(id);
+        }
         let name = self.models.spec(id).map_err(msg)?.name.clone();
         let (deleted, freed) = {
             // Held across the delete so a start cannot pick the model in
@@ -1275,6 +1318,12 @@ impl AppCore {
         }
         self.permission(kind)
     }
+}
+
+/// Whether `id` is a model of Mneme's list of notes models rather than a
+/// Whisper model. The two catalogs never share an id.
+fn is_notes_model(id: &str) -> bool {
+    mneme_transcribe::find_notes_model(id).is_some()
 }
 
 /// Opens the store on a meetings root and closes whatever a crashed run

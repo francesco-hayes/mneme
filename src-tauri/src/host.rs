@@ -16,7 +16,7 @@ use mneme_pipeline::{AudioSource, Transcriber};
 use mneme_transcribe::WhisperEngine;
 use tauri::{AppHandle, Emitter};
 
-use crate::app::{Host, ModelPlan, OpenedModel, PermissionKind, Result, ServerModel};
+use crate::app::{BundledModel, Host, ModelPlan, OpenedModel, PermissionKind, Result, ServerModel};
 use crate::dto;
 use crate::tray;
 
@@ -142,11 +142,30 @@ impl Host for TauriHost {
         notes_keys()
     }
 
-    /// The server adapter. Issue 038 adds the bundled engine here.
+    /// The server adapter, or the bundled engine loaded from the model file.
     fn open_notes_model(&self, plan: ModelPlan) -> Result<OpenedModel> {
         match plan {
             ModelPlan::Server(plan) => Ok(ServerModel::open(plan)),
+            ModelPlan::Bundled {
+                path,
+                context_tokens,
+            } => BundledModel::open(&path, context_tokens),
         }
+    }
+
+    /// NSOpenPanel through `rfd`. Called off the main thread; `rfd` runs the
+    /// panel on the main thread and waits for it.
+    #[cfg(target_os = "macos")]
+    fn pick_model_file(&self) -> Option<std::path::PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Choose a notes model file")
+            .add_filter("GGUF model", &["gguf"])
+            .pick_file()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn pick_model_file(&self) -> Option<std::path::PathBuf> {
+        None
     }
 
     fn list_server_models(&self, base_url: &str, key: Option<&ApiKey>) -> Result<Vec<String>> {

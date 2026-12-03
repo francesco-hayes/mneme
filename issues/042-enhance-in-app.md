@@ -1,6 +1,6 @@
 # 042: Enhance in the app: run, cancel, run rules, commands and events
 
-Status: in progress · PRD: [07](../prds/07-enhanced-notes.md), [06](../prds/06-integration-and-finish.md) · Lane: app · Depends on: 039, 040, 041, 043 (contract types); 038 for the two bundled sources · Owns: `src-tauri/`, `src/lib/api/tauri.ts`, the dylib signature check in `scripts/release.sh`
+Status: done · PRD: [07](../prds/07-enhanced-notes.md), [06](../prds/06-integration-and-finish.md) · Lane: app · Depends on: 039, 040, 041, 043 (contract types); 038 for the two bundled sources · Owns: `src-tauri/`, `src/lib/api/tauri.ts`, the dylib signature check in `scripts/release.sh`
 
 ## Goal
 
@@ -20,7 +20,7 @@ Join the pieces into one action in the app: the Enhance notes button runs the ch
 
 - [x] Core tests with the fake engine: no run while recording; starting a meeting cancels a run and records normally; a second run is refused while one runs; replacing edited notes needs the flag; cancel leaves the earlier file unchanged; quit during a run exits cleanly; auto-enhance runs only when on, only with a source, only for meetings stopped after it was turned on, and waits for an unapproved host.
 - [x] A test that `enhance_meeting` against an unapproved host makes no connection.
-- [ ] `pnpm tauri build --debug`: the six dylibs are in `Contents/Frameworks/`, `otool -L` shows the app loading them through `@rpath`, and the app launches from the bundle with no `DYLD_*` variables set.
+- [x] `pnpm tauri build --debug`: the six dylibs are in `Contents/Frameworks/`, `otool -L` shows the app loading them through `@rpath`, and the app launches from the bundle with no `DYLD_*` variables set.
 - [x] `cargo test -p mneme`, clippy, fmt, `pnpm test`, `pnpm lint`, `pnpm build` and `scripts/audit-local-only.sh` pass.
 
 ## Manual checks
@@ -37,7 +37,7 @@ In the built app (`pnpm tauri build --debug`), not the browser preview:
 
 ### Phase A (2026-12-02): the server source, end to end
 
-Built on branch `issue-042-enhance-in-app` from `868e5c2`. Phase B (the bundled engine, scope 1's first half and scope 7) waits for issue 038. Status stays in progress.
+Built on branch `issue-042-enhance-in-app` from `868e5c2`, merged as `619f0b1`. Phase B (below) added the bundled engine and the bundling. The "Left for phase B" list here is what phase B did.
 
 **Built**
 
@@ -83,3 +83,55 @@ The core tests use a fake that stands in for the server (each model it opens cou
 
 - A window reloaded during a run learns of it from the next tick; a `getEnhanceState` would tell it at once (043's suggestion; not added, it is not in the contract).
 - `MissingSections` fails the run; 040 suggested one retry first. Not done; worth seeing in 044 how often it happens with LM Studio.
+
+### Phase B (2026-12-02): the bundled engine, the model file picker, the dylibs in the app
+
+Built on branch `issue-042-phase-b` from `12e6d79` (phase A plus issue 038). Every acceptance criterion passes; the five manual checks are open. Status: done.
+
+**Decision (Francesco): the `.gguf` picker is `rfd`.** `rfd` `=0.18.0`, a macOS-only dependency with default features off (those are Linux portals), called from Rust in `choose_model_file`; no Tauri plugin, so `no_updater_and_no_plugins` is unchanged. Its tree on macOS is the objc2 crates (`objc2`, `objc2-app-kit`, `objc2-foundation`, `objc2-core-foundation`, `objc2-uniform-type-identifiers`, `block2`, `dispatch2`), `raw-window-handle` and `log`: no network crate, and the audit passes. The command runs on Tauri's blocking pool; `rfd`'s synchronous `pick_file` runs the NSOpenPanel on the main thread and waits for it (it needs the app's event loop running, which it always is in the app).
+
+**Built**
+
+- **`ModelPlan::Bundled { path, context_tokens }`** (`app/enhance.rs`). `resolve_source` turns the saved source into a plan and what `enhanced.md` says about it, before anything is read:
+  - `List { modelId }`: the catalog entry (`mneme_transcribe::find_notes_model`), refused as "<name> is not downloaded. Download it in Settings, under Notes model." until the notes-model store has it; the context is the catalog's (24,576). `enhanced.md`: `source: list`, `model: <catalog id>`, `ran_on: this-mac`. The window gets the model's name (`EnhancedNotes.model`).
+  - `File { path }`: `inspect_gguf`; a missing file is "Model file not found: <path>"; the context is the file's trained length or 24,576, whichever is smaller (never the model's maximum: memory grows with it). `model: <file name>`, `ran_on: this-mac`.
+  - Server: as in phase A (approval, then the Keychain key).
+- **`BundledModel`**, the adapter (`app/enhance.rs`): loads `mneme_llm::NotesEngine` with the plan's context, maps chat messages and roles, streams pieces, passes the run's cancel flag straight through (no interrupt: the engine checks it before each 256-token prompt batch and each token), and greedy sampling with thinking off (038's defaults). `StopReason::MaxTokens` and `ContextFull` fail the run with a sentence; cut-off notes are never saved. A load error is 038's sentence (a missing file names its path). `TauriHost::open_notes_model` loads it on the run's thread; the run drops it before a waiting start or quit goes on, as for the server.
+- **Mneme's list** (`list_notes_models`): `notes_catalog()` with `installed` from a second `ModelStore::open_notes` in `<app data>/notes-models` (not the Whisper folder: opening a store deletes the `.part` files in its folder), `tier`, `license`, `recommended: true`, `tooLarge = too_large_for_this_mac(memory_bytes)`. `download_model`, `cancel_download` and `delete_model` send a notes-catalog id to that store, with the same progress event and no Whisper warm-up. Deleting the model a run is using is refused.
+- **Model file**: `choose_model_file` (the picker through a new `Host::pick_model_file`, then `inspect_gguf`; `null` when cancelled) and `get_model_file(path)` (`null` when nothing is at the path). Both return `ModelFileInfo` with `name`, `sizeBytes`, `contextTokens`, `tooLarge`; a file with no chat template is refused at the pick, since the engine could never take a prompt with it.
+- **Bundling** (scope 7). `tauri.conf.json` lists the six `.0.dylib` names under `bundle.macOS.frameworks` (`frameworks/<name>`, relative to `src-tauri`). `tauri-build` requires those files to exist when the app crate builds, before any `beforeBundleCommand` could run, so `src-tauri/build.rs` stages them: it copies the six from `llama-cpp-sys-2`'s install folder into `src-tauri/frameworks/` (git-ignored), following the symlinks. For that, `llama-cpp-sys-2` (`=0.1.161`, default features off, the same patched crate) is a direct dependency of the app, unused in code: its `links = "llama"` makes Cargo run its build script first and hand over `DEP_LLAMA_GGML_CMAKE_DIR`, whose parent is the `lib` folder. `tauri-build` then copies them to `target/Frameworks` (so `tauri dev` and `target/<profile>/mneme` find them too), the bundler puts them in `Contents/Frameworks/`, and signs them with the app.
+- **The rpath**: with frameworks listed, `tauri-build` already adds `-Wl,-rpath,@executable_path/../Frameworks` to the binary. A second copy from `build.rs` would put a duplicate `LC_RPATH` in it (the linker warns), so `build.rs` does not add its own; the built binary has exactly one, checked below.
+- **`scripts/release.sh`**, new step 3b before notarizing: `codesign --verify --strict` on each of the six in `Contents/Frameworks`, each signed by Developer ID Application with the app's team identifier, and no other dylib there. Shown in `--dry-run`; `shellcheck` clean.
+
+**Verification**
+
+| Check | Result |
+| --- | --- |
+| `cargo test -p mneme` | 86 unit tests (5 new: a list model runs on this Mac and is not deleted meanwhile; a model file is picked, checked and run; starting a meeting cancels a bundled run and frees its model before recording; the bundled stop reasons and file context; the frameworks config), 3 in `tests/server_model.rs`, 2 in the new `tests/bundled_model.rs` |
+| `tests/bundled_model.rs` with `MNEME_TEST_NOTES_MODEL` set to issue 037's Qwen3.5 4B file | passes: a real reply streamed and naming Paris, a reply cut at one token is a failure, a set cancel flag is `Cancelled`; a missing file names its path. Without the variable the real-model test prints `SKIPPED` |
+| `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check` | clean |
+| `pnpm test` / `pnpm lint` / `pnpm build` | 487 pass / clean / clean (`tauri.ts` needed no change: phase A already calls every command) |
+| `scripts/audit-local-only.sh` | passes |
+| `pnpm tauri build --debug` | `target/debug/bundle/macos/Mneme.app`, 81 MB. `Contents/Frameworks/` holds `libggml-base.0.dylib`, `libggml-cpu.0.dylib`, `libggml-metal.0.dylib`, `libggml.0.dylib`, `libllama-common.0.dylib`, `libllama.0.dylib` (16 MB), each with install name `@rpath/<name>`. `otool -L Contents/MacOS/mneme` loads all six as `@rpath/...`; `otool -l` shows one `LC_RPATH`, `@executable_path/../Frameworks` |
+| The bundled binary run directly, no `DYLD_*` variable set | started and stayed up; `lsof` showed all six mapped from `Mneme.app/Contents/Frameworks/`; quit with SIGTERM after about 8 s (exit 143, nothing on stderr). The UI was not used |
+| Break-it, bundled source only (each reverted) | not-downloaded check removed → `refusals_say_why` fails; delete-while-running check removed → the list-model test fails; file context not capped → the model-file test and the unit test fail |
+
+The debug bundle is only ad hoc (linker) signed; signing and notarizing the six is the release script's and the manual check's.
+
+**Not verified / manual checks still open**
+
+All five manual checks above. Steps, in a build from this branch (`pnpm tauri build --debug`, then open `target/debug/bundle/macos/Mneme.app`):
+
+1. LM Studio: start its server on this Mac with a model loaded. Settings → Notes model → Server: `http://localhost:1234/v1`, Test, pick the model, context size as loaded in LM Studio, Use This Server. Open a stopped meeting, Enhance notes: text streams, then "Enhanced by localhost:1234 with <model>".
+2. Bundled, Wi-Fi off: Settings → Notes model → Mneme's list → Download Qwen3.5 4B (Wi-Fi on for this one download, 3 GB), or Model file → Choose File… → the 037 `.gguf`. Turn Wi-Fi off, Enhance a short meeting: "Enhanced on this Mac with Qwen3.5 4B" (or the file's name).
+3. Start a meeting while an enhancement runs (either source): the Enhanced view says "Cancelled because a meeting started…", and the meeting records and stops normally.
+4. Activity Monitor: note Mneme's memory before, during (several GB more for the bundled model) and after an enhancement; it should drop back once the run ends or is cancelled.
+5. A signed and notarized release (`scripts/release.sh`, needs the Developer ID account) opens without a Gatekeeper warning; step 3b checks the six signatures first.
+
+Also not verified: the NSOpenPanel itself (the picker is behind `Host::pick_model_file`, faked in tests), the real Keychain from the app, and a universal or `--target` build (the staging reads the sys crate's own folder, so it should follow the target, but only the default target was built).
+
+**Follow-ups**
+
+- The run loads the bundled model at the start of every enhancement (seconds, plus Metal's shader compile on the first load after a build). That is PRD 07's choice (not kept warm); the progress line shows only "Enhancing…" meanwhile.
+- `llama-cpp-sys-2` is a direct dependency only for build ordering. If a later `tauri-build` stages frameworks from a hook that runs after Cargo, that dependency and the staging in `build.rs` can go.
+

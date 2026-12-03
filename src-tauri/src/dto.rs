@@ -360,8 +360,15 @@ impl From<store::EnhancedNotes> for EnhancedNotes {
         Self {
             text: notes.body,
             source: source.as_str(),
-            // Issue 038: a list model's catalog id becomes its name here.
-            model: notes.model.unwrap_or_default(),
+            // A list model is stored by its catalog id; the window shows
+            // its name.
+            model: notes
+                .model
+                .map(|model| match transcribe::find_notes_model(&model) {
+                    Some(spec) if source == store::NotesSourceKind::List => spec.name.clone(),
+                    _ => model,
+                })
+                .unwrap_or_default(),
             ran_on: ran_on.unwrap_or_else(|| "this-mac".to_owned()),
             generated_at: notes
                 .generated_at
