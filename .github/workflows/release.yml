@@ -16,8 +16,8 @@
 # It can also be run by hand (Actions, Release, Run workflow) for an existing
 # tag, to rebuild its files. They replace the files on that tag's release, or
 # a draft is made if it has none. The tag's own code is built, so this works
-# only for tags that have scripts/notarize.sh (made after 0.2.0); earlier tags
-# were ad hoc signed and fail the signing steps.
+# only for tags that have scripts/notarize.sh (0.2.0 from its new tag on);
+# earlier tags were ad hoc signed and fail the signing steps.
 #
 # The tag is created with the workflow's own token, which does not start other
 # workflows, and before the draft, so publishing the draft creates no new tag.

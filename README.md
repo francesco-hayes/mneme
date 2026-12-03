@@ -28,7 +28,7 @@ There are no accounts, no telemetry and no cloud. Nothing leaves your Mac unless
 ![Mneme showing a meeting's Markdown notes beside its transcript, with folders of meetings in the sidebar](docs/screenshot.png)
 
 > [!NOTE]
-> **Mneme is in beta.** It records, transcribes and saves meetings end to end, but it has had little real-world use so far. Releases are signed with an Apple Developer ID and notarized by Apple from the next version on; 0.2.0 and earlier were not. Open checks and known weak spots are listed in [docs/known-gaps.md](docs/known-gaps.md).
+> **Mneme is in beta.** It records, transcribes and saves meetings end to end, but it has had little real-world use so far. Releases are signed with an Apple Developer ID and notarized by Apple from 0.2.0 on; earlier versions were not. Open checks and known weak spots are listed in [docs/known-gaps.md](docs/known-gaps.md).
 
 ## Features
 
@@ -60,7 +60,7 @@ Audio is held in memory only long enough to transcribe it and is never saved. Th
 1. Download `Mneme-<version>-macos-arm64.dmg` from the [releases page](https://github.com/francesco-hayes/mneme/releases).
 2. Open it and drag **Mneme** to **Applications**.
 3. Open Mneme. The app is signed with a Developer ID and notarized by Apple, so it opens like any other app.
-   - Versions 0.2.0 and earlier were not notarized. For those, macOS says it can't check the app for malicious software the first time: choose **Done**, then go to **System Settings → Privacy & Security**, scroll to _"Mneme was blocked"_, and choose **Open Anyway**. You only need to do this once.
+   - Versions before 0.2.0 were not notarized. For those, macOS says it can't check the app for malicious software the first time: choose **Done**, then go to **System Settings → Privacy & Security**, scroll to _"Mneme was blocked"_, and choose **Open Anyway**. You only need to do this once.
 4. On first run, Mneme helps you download a model and asks for microphone and system-audio access.
 
 Each release includes `SHA256SUMS.txt` with the checksum of every file, and a `.zip` of the app if you prefer it to the disk image.

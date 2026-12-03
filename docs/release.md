@@ -1,6 +1,6 @@
 # Building, signing and releasing Mneme
 
-**Notarized releases work by hand, and the GitHub workflow is set up for them.** On 2026-12-03 `scripts/release.sh` made the first one (0.2.0-beta.1), signed with the Alowh LLC Developer ID: Apple accepted it, the ticket was stapled, and Gatekeeper reported "Notarized Developer ID" on the build Mac. Not yet checked: opening that zip on a second Mac. The [GitHub release](#github-release) workflow now signs with the same Developer ID and notarizes the app and the disk image, but it has not run yet: it needs the six [signing secrets](#signing-secrets), and until they are added a new version on `main` fails at the workflow's first step. Releases up to 0.2.0 on GitHub were built ad hoc signed and are not notarized. The dev-signing script has not been run.
+**Notarized releases work by hand, and the GitHub workflow is set up for them.** On 2026-12-03 `scripts/release.sh` made the first one (0.2.0-beta.1), signed with the Alowh LLC Developer ID: Apple accepted it, the ticket was stapled, and Gatekeeper reported "Notarized Developer ID" on the build Mac. Not yet checked: opening that zip on a second Mac. The [GitHub release](#github-release) workflow now signs with the same Developer ID and notarizes the app and the disk image, but it has not run yet: it needs the six [signing secrets](#signing-secrets), and until they are added a new version on `main` fails at the workflow's first step. Releases on GitHub before 0.2.0 were built ad hoc signed and are not notarized; 0.2.0 is to be the first one the workflow notarizes. The dev-signing script has not been run.
 
 Contents: [Build](#build) · [Dev signing](#dev-signing) · [GitHub release](#github-release) · [Signing secrets](#signing-secrets) · [Release](#release) · [Local-only audit](#local-only-audit) · [Wi-Fi-off test](#wi-fi-off-test) · [Before a release](#before-a-release) · [Manual test list](#manual-test-list)
 
@@ -97,7 +97,7 @@ The app reports the full version, `0.2.0-beta.1`, in Finder and About. macOS tak
 
 If `Cargo.toml` and `package.json` have different versions, the check fails with an error saying so and nothing is built. `pnpm bump` keeps them the same.
 
-To build a version again, for example after deleting its draft: delete its tag too (`git push origin :v0.2.0`), then push to `main` again. Or rebuild the files of an existing tag by hand: Actions, Release, Run workflow, and give it the tag. That replaces the files on its release, or makes a draft if it has none. It builds the tag's own code, so it only works for tags made after this workflow learned to notarize (they have `scripts/notarize.sh`); 0.2.0 and earlier fail at the signing steps.
+To build a version again, for example after deleting its draft: delete its tag too (`git push origin :v0.2.0`), then push to `main` again. Or rebuild the files of an existing tag by hand: Actions, Release, Run workflow, and give it the tag. That replaces the files on its release, or makes a draft if it has none. It builds the tag's own code, so it only works for tags made after this workflow learned to notarize (they have `scripts/notarize.sh`); tags before 0.2.0 fail at the signing steps.
 
 If a run fails before the end (a missing secret, Apple refusing the app, Apple's service down), nothing is tagged and no draft is made. Fix the cause and choose **Re-run failed jobs** on that run.
 
@@ -176,7 +176,7 @@ Repository secrets reach workflows that run on a push to this repository or by h
 - **No tests in the workflow.** Run the checks under [Before a release](#before-a-release) first. Some Rust tests read this Mac's real audio devices, which a hosted runner does not have.
 - **A plain disk image.** It holds the app and an Applications link, with no background picture or volume icon.
 - **Depends on Apple's notary service.** When it is slow or down the run waits, up to the job's 90-minute limit, or fails; re-run it later.
-- **Old tags cannot be rebuilt.** Tags up to 0.2.0 predate this signing and fail at its steps (see above).
+- **Old tags cannot be rebuilt.** Tags before 0.2.0 predate this signing and fail at its steps (see above).
 
 ## Release
 
