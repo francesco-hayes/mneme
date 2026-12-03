@@ -3,31 +3,47 @@
  * screen comes from here, so light and dark stay in step and the app keeps one
  * look. Colors follow the system appearance through `prefers-color-scheme`.
  *
+ * The look: Inter set slightly tight, a near-white sidebar beside white
+ * content, hairline borders, soft "raised" surfaces instead of heavy shadows,
+ * 8px corners on controls and 14px on boxes. No brand hue: emphasis is the
+ * ink itself, black on white and white on black; the only colors are red,
+ * amber and the like, for state.
+ *
  * `light-dark()` is not used: the app's oldest WebKit (macOS 14.4, Safari 17.4)
- * does not have it.
+ * does not have it. Colors are plain hex or rgb() for the same reason.
  */
 
 :root {
   color-scheme: light dark;
 
-  /* Type. 13px is the macOS body size. */
+  /* Type. Inter is bundled (main.tsx), so the app looks the same everywhere. */
   --font-ui:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
-    sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "Helvetica Neue", sans-serif;
+  /* Also bundled (main.tsx). Besides code, it sets small uppercase labels and
+     figures: section names, column heads, dates and durations in a list. */
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
   --text-caption: 11px;
   --text-small: 12px;
-  --text-body: 13px;
+  --text-body: 13.5px;
   --text-headline: 15px;
-  --text-title: 20px;
+  --text-title: 22px;
+  /* A page's own heading, at the top of its content (Home). */
+  --text-display: 26px;
+  /* Uppercase monospaced labels, spaced out. */
+  --text-label: 10.5px;
+  --tracking-label: 0.08em;
   /* Notes are read and written at length, so they are set a little larger. */
   --text-editor: 15px;
   --line-tight: 1.25;
-  --line-body: 1.45;
+  --line-body: 1.5;
   --line-editor: 1.6;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
+  /* Inter is drawn a touch tight at UI sizes; headings tighter still. */
+  --tracking-body: -0.01em;
+  --tracking-tight: -0.02em;
 
   /* Space, on a 4px grid. */
   --space-1: 4px;
@@ -40,9 +56,11 @@
   --space-10: 40px;
 
   /* Corner radius. */
-  --radius-small: 4px;
-  --radius-control: 6px;
-  --radius-panel: 10px;
+  --radius-small: 6px;
+  --radius-control: 8px;
+  --radius-panel: 14px;
+  --radius-dialog: 16px;
+  --radius-full: 999px;
 
   /* Control and layout sizes. */
   --control-height: 28px;
@@ -57,71 +75,119 @@
   --duration-fast: 120ms;
 
   /* Colors: light. */
+  /* The window behind everything: a warm gray the sidebar sits on and the
+     content card floats over. */
+  --color-page: #eeedec;
+  /* The content area: a white card. */
   --color-bg: #ffffff;
-  /* The top bar and the recording bar, next to the native title bar. */
-  --color-chrome: #f5f5f5;
-  --color-text: rgb(0 0 0 / 0.85);
-  --color-text-secondary: rgb(0 0 0 / 0.56);
-  --color-text-tertiary: rgb(0 0 0 / 0.3);
-  --color-separator: rgb(0 0 0 / 0.1);
-  --color-hover: rgb(0 0 0 / 0.05);
-  --color-pressed: rgb(0 0 0 / 0.1);
+  /* The edge of a card on the page, and the lines between rows in it. */
+  --color-line: #e7e7e7;
+  /* A tray that holds a card (Home's list): a step warmer than the page's
+     white, and its header strip. */
+  --color-board: #f5f4f1;
+  /* A column-heading row inside a card. */
+  --color-rail: #fafafa;
+  /* A card's edge drawn as a ring, with a faint drop. */
+  --shadow-card: 0 0 0 1px var(--color-line), 0 1px 2px rgb(0 0 0 / 0.05);
+  /* The sidebar, top bar and recording bar: a step off the content. */
+  --color-chrome: #f9fafb;
+  --color-text: #0a0a0a;
+  --color-text-secondary: #737373;
+  --color-text-tertiary: #a1a1a1;
+  /* Dividers between rows and around panes. */
+  --color-separator: #eeeff1;
+  --color-hover: rgb(10 10 10 / 0.04);
+  --color-pressed: rgb(10 10 10 / 0.07);
+  /* A bordered control: a button, a field, a pop-up button. */
   --color-control: #ffffff;
-  --color-control-border: rgb(0 0 0 / 0.16);
-  --color-control-pressed: #f0f0f0;
-  --shadow-control: 0 0.5px 1px rgb(0 0 0 / 0.12);
+  --color-control-border: #e5e5e5;
+  --color-control-hover: #f7f7f7;
+  --color-control-pressed: #ebebeb;
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 0.05);
+  /* A surface lifted off the one it sits on: the current sidebar item, a
+     grouped box. A soft edge and a faint drop, no hard border. */
+  --color-raised: #ffffff;
+  --shadow-raised:
+    0 0 1px #e5e5e5, 0 1px 2px -1px rgb(24 37 68 / 0.02),
+    0 2px 2px -1px rgb(24 37 68 / 0.06);
   /* A grouped box of settings rows. */
-  --color-group: rgb(0 0 0 / 0.03);
-  --color-group-border: rgb(0 0 0 / 0.07);
-  /* A menu that opens over the page. Opaque: the page must not show through. */
+  --color-group: #ffffff;
+  --color-group-border: #eeeff1;
+  /* A menu or dialog that opens over the page. Opaque: the page must not
+     show through. */
   --color-popover: #ffffff;
-  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.14), 0 1px 4px rgb(0 0 0 / 0.08);
-  /* Accent: macOS blue unless the browser exposes the system accent (below). */
-  --color-accent: #007aff;
-  --color-on-accent: #ffffff;
-  /* Red for the recording indicator; a darker red where it is used as text. */
-  --color-recording: #ff3b30;
-  --color-danger: #c4001a;
-  --color-warning: #a05a00;
+  --color-popover-border: #e5e5e5;
+  --shadow-popover:
+    0 4px 6px -2px rgb(0 0 0 / 0.05), 0 10px 15px -3px rgb(0 0 0 / 0.08);
+  --color-backdrop: rgb(10 10 10 / 0.2);
+  /* The on/off switch's track when off, and its knob. */
+  --color-switch-off: rgb(10 10 10 / 0.15);
+  --color-switch-off-hover: rgb(10 10 10 / 0.2);
+  --color-switch-knob: #ffffff;
+  /* Filled controls: a primary button, a checked switch or radio. The text
+     color itself, so black here and white in dark, with the page's color on
+     it. */
+  --color-primary: #0a0a0a;
+  --color-on-primary: #f9fafb;
+  /* Red for the recording indicator; a deeper red where it is used as text. */
+  --color-recording: #fb2c36;
+  --color-danger: #e7000b;
+  --color-warning: #9a6500;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: #1e1e1e;
-    --color-chrome: #2a2a2a;
-    --color-text: rgb(255 255 255 / 0.87);
-    --color-text-secondary: rgb(255 255 255 / 0.58);
-    --color-text-tertiary: rgb(255 255 255 / 0.3);
-    --color-separator: rgb(255 255 255 / 0.12);
-    --color-hover: rgb(255 255 255 / 0.07);
-    --color-pressed: rgb(255 255 255 / 0.13);
-    --color-control: rgb(255 255 255 / 0.12);
-    --color-control-border: rgb(255 255 255 / 0.08);
-    --color-control-pressed: rgb(255 255 255 / 0.2);
-    --shadow-control: 0 0.5px 1px rgb(0 0 0 / 0.3);
-    --color-group: rgb(255 255 255 / 0.04);
-    --color-group-border: rgb(255 255 255 / 0.07);
-    --color-popover: #2c2c2c;
-    --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.5), 0 1px 4px rgb(0 0 0 / 0.3);
-    --color-accent: #0a84ff;
-    --color-on-accent: #ffffff;
-    --color-recording: #ff453a;
-    --color-danger: #ff6961;
-    --color-warning: #ffb340;
-  }
-}
-
-/* The system accent color, where the browser has the keyword. */
-@supports (color: AccentColor) {
-  :root {
-    --color-accent: AccentColor;
-    --color-on-accent: AccentColorText;
+    --color-page: #1b1b1b;
+    --color-bg: #161718;
+    --color-line: #262628;
+    --color-board: #201f1f;
+    --color-rail: #191a1b;
+    --shadow-card: 0 0 0 1px var(--color-line), 0 1px 2px rgb(0 0 0 / 0.18);
+    --color-chrome: #101113;
+    --color-text: #fafafa;
+    --color-text-secondary: #a1a1a1;
+    --color-text-tertiary: #6b6b6b;
+    --color-separator: rgb(255 255 255 / 0.06);
+    --color-hover: rgb(255 255 255 / 0.05);
+    --color-pressed: rgb(255 255 255 / 0.08);
+    --color-control: rgb(255 255 255 / 0.036);
+    --color-control-border: rgb(255 255 255 / 0.12);
+    --color-control-hover: rgb(255 255 255 / 0.07);
+    --color-control-pressed: rgb(255 255 255 / 0.1);
+    --shadow-control: 0 1px 2px rgb(0 0 0 / 0.18);
+    --color-raised: rgb(255 255 255 / 0.036);
+    --shadow-raised:
+      0 0 1px rgb(255 255 255 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.1),
+      0 2px 2px -1px rgb(0 0 0 / 0.24);
+    --color-group: #161718;
+    --color-group-border: rgb(255 255 255 / 0.06);
+    --color-popover: #1c1c1e;
+    --color-popover-border: rgb(255 255 255 / 0.08);
+    --shadow-popover:
+      0 4px 6px -2px rgb(0 0 0 / 0.1), 0 10px 15px -3px rgb(0 0 0 / 0.18);
+    --color-backdrop: rgb(0 0 0 / 0.45);
+    --color-switch-off: rgb(255 255 255 / 0.15);
+    --color-switch-off-hover: rgb(255 255 255 / 0.2);
+    --color-switch-knob: #ffffff;
+    --color-primary: #fafafa;
+    --color-on-primary: #101113;
+    --color-recording: #ff6467;
+    --color-danger: #ff6467;
+    --color-warning: #f3b94c;
   }
 }
 
 :root {
-  /* Derived from the accent, so they follow it in both appearances. */
-  --color-accent-soft: color-mix(in srgb, var(--color-accent) 16%, transparent);
-  --color-focus-ring: color-mix(in srgb, var(--color-accent) 55%, transparent);
-  --color-danger-soft: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  /* Derived from the text color, so they follow it in both appearances. */
+  /* A light wash for what is picked or held: the chosen model, the open
+     transcript, my side of the transcript, the row the keyboard is on. */
+  --color-highlight: color-mix(in srgb, var(--color-text) 6%, transparent);
+  /* A soft gray halo around what has the keyboard focus. */
+  --color-focus-ring: color-mix(in srgb, var(--color-text) 40%, transparent);
+  --color-danger-soft: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  --color-danger-soft-hover: color-mix(
+    in srgb,
+    var(--color-danger) 16%,
+    transparent
+  );
 }

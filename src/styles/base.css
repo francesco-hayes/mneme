@@ -25,6 +25,7 @@ body {
   font-family: var(--font-ui);
   font-size: var(--text-body);
   line-height: var(--line-body);
+  letter-spacing: var(--tracking-body);
   -webkit-font-smoothing: antialiased;
   /* Like a Mac app: labels and controls are not selectable, and the pointer
      stays an arrow. Text meant to be read or copied opts back in with
@@ -47,11 +48,17 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+  letter-spacing: inherit;
 }
 
+/* A soft gray ring, hugging the control's edge. */
 :focus-visible {
   outline: 3px solid var(--color-focus-ring);
-  outline-offset: 1px;
+  outline-offset: 0;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-text) 16%, transparent);
 }
 
 .selectable {

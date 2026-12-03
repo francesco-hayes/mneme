@@ -1,51 +1,81 @@
+/* A bordered button on a light fill with a faint drop. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
+  gap: 6px;
   height: var(--control-height);
   padding: 0 var(--space-3);
   border: var(--hairline) solid var(--color-control-border);
   border-radius: var(--radius-control);
   background: var(--color-control);
+  background-clip: padding-box;
   box-shadow: var(--shadow-control);
   color: var(--color-text);
   font-size: var(--text-body);
-  font-weight: var(--weight-regular);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-tight);
   line-height: 1;
   white-space: nowrap;
   cursor: default;
+  transition:
+    background-color var(--duration-fast),
+    border-color var(--duration-fast),
+    color var(--duration-fast);
 }
 
+.button:hover:not(:disabled) {
+  background: var(--color-control-hover);
+}
+
+/* Pressed: darker, and down a pixel. */
 .button:active:not(:disabled) {
   background: var(--color-control-pressed);
+  transform: translateY(1px);
 }
 
 .button:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
 }
 
 .small {
   height: var(--control-height-small);
   padding: 0 var(--space-2);
+  border-radius: var(--radius-small);
   font-size: var(--text-small);
 }
 
+/* Solid in the text color: black, or white in dark. Flat, no shadow. */
 .primary {
   border-color: transparent;
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font-weight: var(--weight-medium);
+  background: var(--color-primary);
+  box-shadow: none;
+  color: var(--color-on-primary);
+}
+
+/* Toward the page's color a little. */
+.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-primary) 88%, var(--color-bg));
 }
 
 .primary:active:not(:disabled) {
-  background: color-mix(in srgb, var(--color-accent) 85%, black);
+  background: color-mix(in srgb, var(--color-primary) 80%, var(--color-bg));
 }
 
+/* Destructive: red words on a soft red wash, no border. */
 .danger {
+  border-color: transparent;
+  background: var(--color-danger-soft);
+  box-shadow: none;
   color: var(--color-danger);
 }
 
+.danger:hover:not(:disabled),
+.danger:active:not(:disabled) {
+  background: var(--color-danger-soft-hover);
+}
+
+/* No box until pointed at. */
 .plain {
   border-color: transparent;
   background: transparent;
@@ -71,8 +101,11 @@
   box-shadow: none;
   color: inherit;
   font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
   line-height: inherit;
   text-decoration: underline;
+  text-decoration-color: var(--color-text-tertiary);
   text-underline-offset: 2px;
 }
 
@@ -80,4 +113,6 @@
 .link:active:not(:disabled) {
   background: transparent;
   color: var(--color-text);
+  text-decoration-color: currentColor;
+  transform: none;
 }

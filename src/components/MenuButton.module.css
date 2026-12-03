@@ -16,16 +16,18 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  min-width: 140px;
+  min-width: 160px;
   padding: var(--space-1);
-  border: var(--hairline) solid var(--color-control-border);
+  border: var(--hairline) solid var(--color-popover-border);
   border-radius: var(--radius-panel);
   background: var(--color-popover);
   box-shadow: var(--shadow-popover);
 }
 
+/* Items light up with a quiet gray. */
 .item {
-  padding: 4px var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -38,8 +40,7 @@
 
 .item:hover:not(:disabled),
 .item:focus-visible {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--color-hover);
   outline: none;
 }
 
@@ -50,4 +51,9 @@
 
 .danger:not(:disabled) {
   color: var(--color-danger);
+}
+
+.danger:hover:not(:disabled),
+.danger:focus-visible {
+  background: var(--color-danger-soft);
 }

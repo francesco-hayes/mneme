@@ -2,37 +2,46 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 196px;
-  border-inline-end: var(--hairline) solid var(--color-separator);
-  background: var(--color-chrome);
+  width: 208px;
 }
 
 .scroll {
   flex: 1;
   min-height: 0;
-  padding: var(--space-3) var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-3);
   overflow-y: auto;
 }
 
+/* Quiet until pointed at or current: secondary text, no box. */
 .item {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  height: 30px;
-  padding: 0 var(--space-2);
+  height: 32px;
+  padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: 9px;
   background: transparent;
-  color: var(--color-text);
+  color: color-mix(in srgb, var(--color-text) 75%, transparent);
   font: inherit;
   font-size: var(--text-body);
+  font-weight: var(--weight-regular);
   text-align: start;
   cursor: default;
+  transition:
+    background-color var(--duration-fast),
+    color var(--duration-fast);
+}
+
+.item + .item,
+li + li .item {
+  margin-top: 2px;
 }
 
 .item:hover {
   background: var(--color-hover);
+  color: var(--color-text);
 }
 
 .item:focus-visible {
@@ -40,9 +49,12 @@
   outline-offset: -2px;
 }
 
+/* The current item sits on a card like the screen's, in the full text color. */
 .current,
 .current:hover {
-  background: var(--color-pressed);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
   font-weight: var(--weight-medium);
 }
 
@@ -52,6 +64,7 @@
   color: var(--color-text-secondary);
 }
 
+.item:hover .icon,
 .current .icon {
   color: var(--color-text);
 }
@@ -66,25 +79,31 @@
 
 .count {
   flex: none;
-  color: var(--color-text-tertiary);
-  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-regular);
+  letter-spacing: 0;
 }
 
 .section {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: var(--space-4) 0 var(--space-1);
-  padding-inline-start: var(--space-2);
+  margin: var(--space-5) 0 var(--space-1);
+  padding-inline-start: 10px;
 }
 
+/* Monospaced, uppercase and spaced out: a label, not a heading to read. */
 .sectionTitle {
   margin: 0;
-  color: var(--color-text-secondary);
-  font-size: var(--text-small);
-  font-weight: var(--weight-medium);
+  color: color-mix(in srgb, var(--color-text-secondary) 80%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  font-weight: var(--weight-regular);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
 }
 
 .add {
@@ -100,7 +119,7 @@
 
 .empty {
   margin: 0;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) 10px;
   color: var(--color-text-tertiary);
   font-size: var(--text-small);
 }
@@ -108,5 +127,4 @@
 .footer {
   flex: none;
   padding: var(--space-2);
-  border-top: var(--hairline) solid var(--color-separator);
 }

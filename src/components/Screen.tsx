@@ -20,10 +20,12 @@ export interface ScreenProps {
   settings?: boolean;
   /**
    * `column` (default) centers the content in a readable, scrolling column.
+   * `page` is the same, wider and with more room around it, for a page that
+   * opens with its own large heading (Home).
    * `fill` gives the content the whole area under the top bar with no padding
    * and no scrolling of its own, for an editor or a split view.
    */
-  layout?: "column" | "fill";
+  layout?: "column" | "page" | "fill";
   children: ReactNode;
 }
 
@@ -70,11 +72,23 @@ export function Screen({
           )}
         </div>
       </header>
-      <main className={cx(styles.content, styles[layout])}>
-        {layout === "column" ? (
-          <div className={styles.columnInner}>{children}</div>
-        ) : (
+      <main
+        className={cx(
+          styles.content,
+          layout === "fill" ? styles.fill : styles.column,
+        )}
+      >
+        {layout === "fill" ? (
           children
+        ) : (
+          <div
+            className={cx(
+              styles.columnInner,
+              layout === "page" && styles.pageInner,
+            )}
+          >
+            {children}
+          </div>
         )}
       </main>
     </div>

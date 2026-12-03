@@ -11,6 +11,9 @@
   background: transparent;
   color: var(--color-text-secondary);
   cursor: default;
+  transition:
+    background-color var(--duration-fast),
+    color var(--duration-fast);
 }
 
 .iconButton:hover:not(:disabled) {
@@ -20,8 +23,9 @@
 
 .iconButton:active:not(:disabled) {
   background: var(--color-pressed);
+  color: var(--color-text);
 }
 
 .iconButton:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
 }
