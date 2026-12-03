@@ -1,0 +1,9 @@
+/* The same native <select> as the microphone's, a little narrower. */
+.field {
+  composes: field from "./MicrophoneSection.module.css";
+  width: 160px;
+}
+
+.select {
+  composes: select from "./MicrophoneSection.module.css";
+}

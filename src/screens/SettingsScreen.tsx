@@ -4,6 +4,8 @@ import type { Settings } from "../lib/api";
 import type { SettingsSection } from "../state/navigation";
 import { cx } from "../lib/cx";
 import { useModelLibrary } from "../state/modelLibrary";
+import { AppearanceSection } from "./settings/AppearanceSection";
+import { MeetingsFolderRow } from "./settings/MeetingsFolderRow";
 import { MicrophoneSection } from "./settings/MicrophoneSection";
 import { ModelsSection } from "./settings/ModelsSection";
 import { NotesModelSection } from "./settings/NotesModelSection";
@@ -14,8 +16,8 @@ import styles from "./SettingsScreen.module.css";
 
 /**
  * Settings: the transcription models and which one is the default, the
- * microphone, spellcheck in the notes, the notes model that enhances them,
- * the global shortcut, and updates. Everything is saved as it is changed. The models, settings
+ * microphone, where meetings are saved, spellcheck in the notes, the notes model that enhances them,
+ * the global shortcut, light or dark, and updates. Everything is saved as it is changed. The models, settings
  * and downloads live in the model library, so the screen shows a download
  * exactly where it stands each time it is opened.
  */
@@ -64,6 +66,7 @@ function SettingsContent({
   const shortcut = useSettingSaver("globalShortcut", settings.globalShortcut);
   const spellcheck = useSettingSaver("spellcheck", settings.spellcheck);
   const microphone = useSettingSaver("microphoneId", settings.microphoneId);
+  const meetingsFolder = useSettingSaver("meetingsRoot", settings.meetingsRoot);
   const autoEnhance = useSettingSaver(
     "autoEnhance",
     settings.autoEnhance === true,
@@ -78,6 +81,7 @@ function SettingsContent({
 
       <Section title="Notes">
         <Group>
+          <MeetingsFolderRow folder={meetingsFolder} />
           <GroupRow
             label="Check spelling"
             labelId={spellcheckLabel}
@@ -124,6 +128,8 @@ function SettingsContent({
           </GroupRow>
         </Group>
       </Section>
+
+      <AppearanceSection />
 
       <UpdatesSection settings={settings} />
     </>

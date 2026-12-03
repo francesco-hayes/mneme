@@ -329,6 +329,10 @@ impl Host for TestHost {
         self.notes.picked.lock().unwrap().clone()
     }
 
+    fn pick_meetings_folder(&self, _current: &Path) -> Option<PathBuf> {
+        None
+    }
+
     fn fetch_releases(&self) -> Result<Vec<mneme_update_check::Release>> {
         self.updates.fetch()
     }

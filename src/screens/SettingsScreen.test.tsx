@@ -939,6 +939,52 @@ describe("spellcheck", () => {
   });
 });
 
+describe("meetings folder", () => {
+  const chooseButton = () =>
+    screen.findByRole("button", { name: "Choose Folder…" });
+
+  test("shows the folder, and a folder picked is saved and shown", async () => {
+    renderSettings();
+    expect(await screen.findByText("/Users/you/Documents/Mneme")).toBeVisible();
+    mockApi.mock.setNextMeetingsFolder("/Users/you/Notes/Meetings");
+
+    await userEvent.click(await chooseButton());
+
+    await waitFor(async () =>
+      expect((await savedSettings()).meetingsRoot).toBe(
+        "/Users/you/Notes/Meetings",
+      ),
+    );
+    expect(screen.getByText("/Users/you/Notes/Meetings")).toBeVisible();
+  });
+
+  test("cancelling the picker saves nothing", async () => {
+    renderSettings();
+    mockApi.mock.setNextMeetingsFolder(null);
+
+    await userEvent.click(await chooseButton());
+
+    expect((await savedSettings()).meetingsRoot).toBe(
+      "/Users/you/Documents/Mneme",
+    );
+  });
+
+  test("is refused while a meeting is being recorded, and says why", async () => {
+    renderSettings();
+    await mockApi.startMeeting();
+
+    await userEvent.click(await chooseButton());
+
+    expect(
+      await screen.findByText(
+        "Could not change the folder: The meetings folder cannot be changed while a meeting is being recorded.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("/Users/you/Documents/Mneme")).toBeVisible();
+    await mockApi.stopMeeting();
+  });
+});
+
 describe("global shortcut", () => {
   const field = () => screen.findByRole("button", { name: /^Global shortcut/ });
   const clearButton = () =>
@@ -1142,4 +1188,18 @@ describe("global shortcut", () => {
     renderSettings({ settings: { globalShortcut: "Hyper+MediaPlayPause" } });
     expect(await field()).toHaveTextContent("Hyper+MediaPlayPause");
   });
+});
+
+test("Appearance switches between light and dark at once", async () => {
+  localStorage.clear();
+  renderSettings();
+  const theme = await screen.findByRole("combobox", { name: "Theme" });
+  expect(theme).toHaveValue("system");
+
+  await userEvent.selectOptions(theme, "dark");
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  await userEvent.selectOptions(theme, "light");
+  expect(document.documentElement.dataset.theme).toBe("light");
+  expect(localStorage.getItem("mneme.appearance")).toBe("light");
+  localStorage.clear();
 });

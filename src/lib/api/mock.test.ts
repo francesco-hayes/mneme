@@ -725,6 +725,7 @@ describe("settings and permissions", () => {
       updateChecks: false,
       updateBetas: false,
       skippedVersion: null,
+      meetingsRoot: "/Users/you/Documents/Mneme",
     });
   });
 
@@ -746,6 +747,7 @@ describe("settings and permissions", () => {
       updateChecks: false,
       updateBetas: false,
       skippedVersion: null,
+      meetingsRoot: "/Users/you/Documents/Mneme",
     });
     expect(await api.getSettings()).toEqual(updated);
 

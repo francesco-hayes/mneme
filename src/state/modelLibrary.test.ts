@@ -69,6 +69,7 @@ describe("loading", () => {
       updateChecks: false,
       updateBetas: false,
       skippedVersion: null,
+      meetingsRoot: "/Users/you/Documents/Mneme",
     });
   });
 

@@ -74,7 +74,7 @@ input[type="checkbox"][role="switch"]:hover:not(:disabled, :checked) {
 }
 
 input[type="checkbox"][role="switch"]:checked {
-  background: var(--color-primary);
+  background: var(--color-switch-on);
 }
 
 input[type="checkbox"][role="switch"]:checked::before {

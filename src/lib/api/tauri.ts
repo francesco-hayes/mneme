@@ -125,6 +125,7 @@ export const tauriApi: Api = {
     subscribe<{ meetingId: string; text: string }>(ENHANCE_TEXT_EVENT, cb),
   listNotesModels: () => call<NotesModelInfo[]>("list_notes_models"),
   chooseModelFile: () => call<ModelFileInfo | null>("choose_model_file"),
+  chooseMeetingsFolder: () => call<string | null>("choose_meetings_folder"),
   getModelFile: (path) =>
     call<ModelFileInfo | null>("get_model_file", { path }),
   testNotesServer: (baseUrl, apiKey) =>

@@ -6,6 +6,8 @@
 // by issue 043, which also added `EnhancedNotes` and `getModelFile`.
 // Issue 046 added the update settings, `UpdateInfo`, `UpdateStatus` and the
 // four update methods at the end of `Api`.
+// The appearance-setting branch added `meetingsRoot` to `Settings` (the
+// backend always sent it) and `chooseMeetingsFolder`.
 
 export type MeetingStatus = 'recording' | 'complete' | 'interrupted';
 export type Permission = 'granted' | 'denied' | 'undetermined';
@@ -15,7 +17,7 @@ export interface Meeting extends MeetingSummary { notes: string; transcriptLineC
 export interface TranscriptLine { t: string; speaker: 'Me' | 'Them'; text: string }
 export interface ModelInfo { id: string; name: string; sizeBytes: number; note: string; englishOnly: boolean; installed: boolean }
 export interface DownloadProgress { modelId: string; receivedBytes: number; totalBytes: number; state: 'downloading' | 'verifying' | 'done' | 'cancelled' | 'error'; error?: string }
-export interface Settings { defaultModelId: string | null; language: string; globalShortcut: string | null; spellcheck: boolean; microphoneId: string | null; notesSource: NotesSource | null; autoEnhance: boolean; approvedHosts: string[]; updateChecks: boolean | null; updateBetas: boolean; skippedVersion: string | null }
+export interface Settings { defaultModelId: string | null; language: string; globalShortcut: string | null; spellcheck: boolean; microphoneId: string | null; notesSource: NotesSource | null; autoEnhance: boolean; approvedHosts: string[]; updateChecks: boolean | null; updateBetas: boolean; skippedVersion: string | null; meetingsRoot: string }
 export interface RecordingState { status: 'idle' | 'recording' | 'stopping'; meetingId: string | null; elapsedSecs: number; modelId: string | null; warning: string | null; starting: boolean }
 export interface Permissions { microphone: Permission; systemAudio: Permission }
 export interface Microphone { id: string; name: string; isDefault: boolean }
@@ -72,6 +74,7 @@ export interface Api {
   onEnhanceText(cb: (e: { meetingId: string; text: string }) => void): () => void; // the full text so far
   listNotesModels(): Promise<NotesModelInfo[]>; // downloads reuse the existing download calls and progress event
   chooseModelFile(): Promise<ModelFileInfo | null>;
+  chooseMeetingsFolder(): Promise<string | null>; // native folder picker; saves nothing, null when cancelled
   getModelFile(path: string): Promise<ModelFileInfo | null>; // null when no file is at the path
   testNotesServer(baseUrl: string, apiKey?: string): Promise<{ models: string[] }>;
   setNotesServerKey(apiKey: string | null): Promise<void>; // Keychain

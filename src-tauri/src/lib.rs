@@ -138,6 +138,7 @@ pub fn run() {
             commands::delete_model,
             commands::get_settings,
             commands::update_settings,
+            commands::choose_meetings_folder,
             commands::list_microphones,
             commands::get_permissions,
             commands::request_permission,
