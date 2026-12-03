@@ -23,6 +23,11 @@
   white-space: nowrap;
   cursor: default;
   appearance: none;
+  transition: background-color var(--duration-fast);
+}
+
+.select:hover {
+  background: var(--color-control-hover);
 }
 
 .select:active {

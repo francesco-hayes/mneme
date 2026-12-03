@@ -73,7 +73,6 @@ export function ModelStep() {
                   leading={
                     <input
                       type="radio"
-                      className={styles.radio}
                       name={radioName}
                       aria-label={model.name}
                       checked={model.id === selected?.id}

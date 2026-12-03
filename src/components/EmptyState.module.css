@@ -10,6 +10,7 @@
 .title {
   font-size: var(--text-headline);
   font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
   line-height: var(--line-tight);
 }
 

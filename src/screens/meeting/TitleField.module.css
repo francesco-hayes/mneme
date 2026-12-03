@@ -3,6 +3,7 @@
   min-width: 0;
   font-size: var(--text-headline);
   font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
   line-height: var(--line-tight);
 }
 
@@ -26,6 +27,8 @@
 }
 
 .input:focus {
-  border-color: var(--color-control-border);
+  border-color: var(--color-text-secondary);
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 0;
   background: var(--color-control);
 }

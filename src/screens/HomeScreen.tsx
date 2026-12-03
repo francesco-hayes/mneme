@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   Button,
+  ChevronRightIcon,
   ConfirmDialog,
   EmptyState,
   focusListRow,
@@ -19,6 +20,7 @@ import {
   ListRow,
   MenuButton,
   MoreIcon,
+  NoteIcon,
   Screen,
 } from "../components";
 import { api, type MeetingSummary } from "../lib/api";
@@ -194,6 +196,17 @@ export function HomeScreen({
       : view.kind === "unfiled"
         ? "Unfiled"
         : "Meetings";
+  // Where this page sits, for the top bar. The page's heading is under it.
+  const trail =
+    view.kind === "collection"
+      ? ["Folders", view.name]
+      : view.kind === "unfiled"
+        ? ["Meetings", "Unfiled"]
+        : ["Meetings"];
+  const summary =
+    meetings.status === "ready" && dates !== null
+      ? summarize(shown, dates.locale)
+      : null;
 
   const newMeetingButton = (variant: "primary" | "default") => (
     <Button
@@ -217,7 +230,8 @@ export function HomeScreen({
 
   return (
     <Screen
-      title={title}
+      layout="page"
+      title={<Breadcrumb trail={trail} />}
       actions={
         <>
           {folderMenu}
@@ -225,6 +239,10 @@ export function HomeScreen({
         </>
       }
     >
+      <div className={styles.pageHeader}>
+        <h1 className={styles.pageTitle}>{title}</h1>
+        {summary !== null && <p className={styles.summary}>{summary}</p>}
+      </div>
       {startError !== null && (
         <InlineError
           className={styles.error}
@@ -278,15 +296,29 @@ export function HomeScreen({
       {meetings.status === "ready" && shown.length > 0 && dates !== null && (
         <>
           {noModel && <p className={styles.notice}>{modelNeeded}</p>}
-          <MeetingList
-            meetings={shown}
-            collections={meetings.data.collections}
-            showCollection={view.kind === "all"}
-            dates={dates}
-            onOpen={openMeeting}
-            onChanged={reloadMeetings}
-            listRef={listRef}
-          />
+          <section className={styles.board}>
+            <div className={styles.boardHeader} aria-hidden="true">
+              <NoteIcon />
+              <span>
+                {view.kind === "all" ? "All meetings" : title} · Newest first
+              </span>
+            </div>
+            <div className={styles.boardCard}>
+              <div className={styles.columns} aria-hidden="true">
+                <span>Meeting</span>
+                <span>Length</span>
+              </div>
+              <MeetingList
+                meetings={shown}
+                collections={meetings.data.collections}
+                showCollection={view.kind === "all"}
+                dates={dates}
+                onOpen={openMeeting}
+                onChanged={reloadMeetings}
+                listRef={listRef}
+              />
+            </div>
+          </section>
         </>
       )}
       {folderDialog === "rename" && folderName !== null && (
@@ -316,6 +348,53 @@ export function HomeScreen({
       )}
     </Screen>
   );
+}
+
+/** The top bar's "Folders › Acme": where the page is, the last part strongest. */
+function Breadcrumb({ trail }: { trail: readonly string[] }) {
+  return (
+    <span className={styles.breadcrumb}>
+      {trail.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && (
+            <span className={styles.crumbSeparator} aria-hidden="true">
+              <ChevronRightIcon />
+            </span>
+          )}
+          <span
+            className={
+              index === trail.length - 1 ? styles.crumbCurrent : undefined
+            }
+          >
+            {part}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The line under the page's heading: how many meetings are shown and how
+ * long they add up to, as in "4 meetings · 2 hr 10 min recorded".
+ */
+function summarize(
+  meetings: readonly MeetingSummary[],
+  locale?: string,
+): string | null {
+  if (meetings.length === 0) return null;
+  const parts = [
+    `${meetings.length} ${meetings.length === 1 ? "meeting" : "meetings"}`,
+  ];
+  const total = meetings.reduce(
+    (sum, meeting) => sum + (meeting.durationSecs ?? 0),
+    0,
+  );
+  const length = total > 0 ? formatDuration(total, locale) : null;
+  if (length !== null) parts.push(`${length} recorded`);
+  const recording = meetings.some((meeting) => meeting.status === "recording");
+  if (recording) parts.push("1 recording now");
+  return parts.join(" · ");
 }
 
 interface MeetingListProps {
@@ -411,6 +490,14 @@ function MeetingRow({
   return (
     <>
       <ListRow
+        leading={
+          <span
+            className={recording ? styles.tileLive : styles.tile}
+            aria-hidden="true"
+          >
+            {recording ? <span className={styles.liveDot} /> : <NoteIcon />}
+          </span>
+        }
         title={meeting.title}
         detail={
           <MeetingDetail

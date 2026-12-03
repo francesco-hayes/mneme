@@ -20,6 +20,11 @@
   font-size: var(--text-body);
   text-align: left;
   cursor: default;
+  transition: background-color var(--duration-fast);
+}
+
+.trigger:hover {
+  background: var(--color-control-hover);
 }
 
 .trigger:active,
@@ -51,7 +56,7 @@
   z-index: 1;
   width: 340px;
   padding: var(--space-1);
-  border: var(--hairline) solid var(--color-control-border);
+  border: var(--hairline) solid var(--color-popover-border);
   border-radius: var(--radius-panel);
   background: var(--color-popover);
   box-shadow: var(--shadow-popover);
@@ -118,7 +123,11 @@
 }
 
 .choice[aria-checked="true"] {
-  background: var(--color-accent-soft);
+  background: var(--color-highlight);
+}
+
+.choice[aria-checked="true"] .check {
+  color: var(--color-text);
 }
 
 /* The tick's column. Rows without a tick keep it, so the names line up. */
