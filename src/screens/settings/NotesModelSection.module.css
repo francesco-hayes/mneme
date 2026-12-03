@@ -60,6 +60,27 @@
   margin: var(--space-2) 0 var(--space-1) calc(13px + var(--space-2));
 }
 
+/* Where the saved choice sends notes: a quiet line under the choice, since it
+   follows from it and is not a setting of its own. */
+.where {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding: 0 var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.where p {
+  margin: 0;
+}
+
+.whereLabel {
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
 .note {
   color: var(--color-text-secondary);
   font-size: var(--text-small);

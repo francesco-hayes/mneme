@@ -30,9 +30,10 @@ async function openSettings(options: MockOptions = {}) {
 const sources = () =>
   screen.getByRole("radiogroup", { name: "Where the notes model runs" });
 const radio = (name: RegExp) => within(sources()).getByRole("radio", { name });
-/** The text of the "Where notes go" row: its label's line, control included. */
+/** The "Where notes go" line under the choice, with any note under it. */
 const whereNotesGo = () =>
-  screen.getByText("Where notes go").parentElement?.parentElement
+  // The label is in the line's first paragraph, inside the block.
+  screen.getByText("Where notes go:").parentElement?.parentElement
     ?.textContent ?? "";
 const savedSource = async () => (await mockApi.getSettings()).notesSource;
 async function press(element: HTMLElement) {

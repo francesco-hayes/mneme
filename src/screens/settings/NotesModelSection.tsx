@@ -45,8 +45,9 @@ export interface NotesModelSectionProps {
  * Where enhanced notes are made: a model from Mneme's list, a model file
  * already on this Mac, or a server the user names. Choosing Mneme's list
  * saves it at once; a model file is saved once picked, and a server once its
- * fields are filled in and saved. At the bottom, where the saved choice sends
- * a meeting, and whether enhancing starts by itself after each meeting.
+ * fields are filled in and saved. Under the choice, where it sends a
+ * meeting's notes. Then, in a section of its own, whether enhancing starts by
+ * itself after each meeting.
  */
 export function NotesModelSection({
   source,
@@ -122,87 +123,93 @@ export function NotesModelSection({
   ];
 
   return (
-    <div ref={top} className={styles.anchor}>
-      <Section
-        title="Notes model"
-        description="Turns a meeting's notes and transcript into enhanced notes."
-      >
-        {focus && source === null && (
-          <p className={styles.callout}>
-            Enhance notes needs a notes model. Choose where it runs.
-          </p>
-        )}
-        <Group role="radiogroup" aria-label="Where the notes model runs">
-          {options.map((option) => (
-            <div key={option.kind} className={styles.option}>
-              <label className={styles.optionLine}>
-                <input
-                  type="radio"
-                  name={name}
-                  className={styles.radio}
-                  checked={chosen === option.kind}
-                  disabled={option.kind === "list" && list.length === 0}
-                  onChange={() => choose(option.kind)}
-                />
-                <span className={styles.optionText}>
-                  <span className={styles.optionLabel}>{option.label}</span>
-                  <span className={styles.optionDescription}>
-                    {option.description}
+    <>
+      <div ref={top} className={styles.anchor}>
+        <Section
+          title="Notes model"
+          description="Turns a meeting's notes and transcript into enhanced notes."
+        >
+          {focus && source === null && (
+            <p className={styles.callout}>
+              Enhance notes needs a notes model. Choose where it runs.
+            </p>
+          )}
+          <Group role="radiogroup" aria-label="Where the notes model runs">
+            {options.map((option) => (
+              <div key={option.kind} className={styles.option}>
+                <label className={styles.optionLine}>
+                  <input
+                    type="radio"
+                    name={name}
+                    className={styles.radio}
+                    checked={chosen === option.kind}
+                    disabled={option.kind === "list" && list.length === 0}
+                    onChange={() => choose(option.kind)}
+                  />
+                  <span className={styles.optionText}>
+                    <span className={styles.optionLabel}>{option.label}</span>
+                    <span className={styles.optionDescription}>
+                      {option.description}
+                    </span>
                   </span>
-                </span>
-              </label>
-              {chosen === option.kind && (
-                <div className={styles.detail}>
-                  {option.kind === "list" && (
-                    <ListModels
-                      models={list}
-                      loadError={
-                        models.status === "error" ? models.message : null
-                      }
-                      onRetry={models.reload}
-                      onChanged={models.reload}
-                    />
-                  )}
-                  {option.kind === "file" && (
-                    <ModelFile
-                      savedPath={source?.kind === "file" ? source.path : null}
-                      onPicked={(file) =>
-                        save({ kind: "file", path: file.path })
-                      }
-                    />
-                  )}
-                  {option.kind === "server" && (
-                    <ServerFields
-                      saved={source?.kind === "server" ? source : null}
-                      save={save}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-          {saveError !== null && (
-            <div className={styles.option}>
-              <InlineError
-                message={`Could not change the notes model: ${saveError}`}
-              />
-            </div>
-          )}
-        </Group>
+                </label>
+                {chosen === option.kind && (
+                  <div className={styles.detail}>
+                    {option.kind === "list" && (
+                      <ListModels
+                        models={list}
+                        loadError={
+                          models.status === "error" ? models.message : null
+                        }
+                        onRetry={models.reload}
+                        onChanged={models.reload}
+                      />
+                    )}
+                    {option.kind === "file" && (
+                      <ModelFile
+                        savedPath={source?.kind === "file" ? source.path : null}
+                        onPicked={(file) =>
+                          save({ kind: "file", path: file.path })
+                        }
+                      />
+                    )}
+                    {option.kind === "server" && (
+                      <ServerFields
+                        saved={source?.kind === "server" ? source : null}
+                        save={save}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            {saveError !== null && (
+              <div className={styles.option}>
+                <InlineError
+                  message={`Could not change the notes model: ${saveError}`}
+                />
+              </div>
+            )}
+          </Group>
 
-        <Group>
-          <GroupRow label="Where notes go" description={whereNotesGo(source)}>
-            {null}
-          </GroupRow>
-          {source?.kind === "server" && keepsModelLoaded(source.baseUrl) && (
-            <div className={styles.option}>
+          <div className={styles.where}>
+            <p>
+              <span className={styles.whereLabel}>Where notes go:</span>{" "}
+              {whereNotesGo(source)}
+            </p>
+            {source?.kind === "server" && keepsModelLoaded(source.baseUrl) && (
               <p className={styles.note}>
-                Mneme cannot free a server's memory: LM Studio or Ollama may
-                keep the model loaded during meetings, which leaves less memory
-                for transcribing.
+                Mneme cannot free a server&apos;s memory: LM Studio or Ollama
+                may keep the model loaded during meetings, which leaves less
+                memory for transcribing.
               </p>
-            </div>
-          )}
+            )}
+          </div>
+        </Section>
+      </div>
+
+      <Section title="Enhanced notes">
+        <Group>
           <GroupRow
             label="Enhance notes automatically after each meeting"
             labelId={autoLabel}
@@ -227,7 +234,7 @@ export function NotesModelSection({
           </GroupRow>
         </Group>
       </Section>
-    </div>
+    </>
   );
 }
 
