@@ -134,6 +134,10 @@ pub trait Host: Send + Sync + 'static {
     /// Shows the native picker for a `.gguf` file and blocks until it is
     /// closed. `None` when nothing was picked.
     fn pick_model_file(&self) -> Option<PathBuf>;
+    /// Shows the native picker for the folder meetings are saved in,
+    /// opened at `current`, and blocks until it is closed. `None` when
+    /// nothing was picked.
+    fn pick_meetings_folder(&self, current: &Path) -> Option<PathBuf>;
     /// Asks GitHub for Mneme's published releases (issue 046). Called only
     /// when the user turned the automatic check on or pressed Check now.
     fn fetch_releases(&self) -> Result<Vec<mneme_update_check::Release>>;
@@ -1184,11 +1188,20 @@ impl AppCore {
         self.settings.get()
     }
 
+    /// Asks the user for a folder to save meetings in. Saves nothing: the
+    /// window sends the path back with `update_settings`, which checks it
+    /// and opens the meetings there.
+    pub fn choose_meetings_folder(&self) -> Option<String> {
+        let current = self.settings.get().meetings_root;
+        self.host
+            .pick_meetings_folder(&current)
+            .map(|path| path.to_string_lossy().into_owned())
+    }
+
     /// Applies a patch and returns the settings, which are on disk by then.
     /// Refuses a default model that is not installed. A new default model is
-    /// warmed up in place of the old one. A new meetings root (not in the
-    /// contract, but in the settings file) is refused during a recording and
-    /// otherwise opens, and recovers, a store on it.
+    /// warmed up in place of the old one. A new meetings root is refused
+    /// during a recording and otherwise opens, and recovers, a store on it.
     pub fn update_settings(self: &Arc<Self>, patch: &SettingsPatch) -> Result<Settings> {
         let before = self.settings.get();
         let result = self.apply_settings(patch);

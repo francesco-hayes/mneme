@@ -47,7 +47,7 @@ async function loadTauriApi(): Promise<Api> {
 test("every method of the Tauri implementation calls its backend command", async () => {
   const tauriApi = await loadTauriApi();
   const methods = Object.keys(tauriApi) as (keyof Api)[];
-  expect(methods).toHaveLength(44);
+  expect(methods).toHaveLength(45);
 
   invoke.mockResolvedValue("result");
   const calls: [Promise<unknown>, string, Record<string, unknown>?][] = [
@@ -119,6 +119,7 @@ test("every method of the Tauri implementation calls its backend command", async
     ],
     [tauriApi.listNotesModels(), "list_notes_models"],
     [tauriApi.chooseModelFile(), "choose_model_file"],
+    [tauriApi.chooseMeetingsFolder(), "choose_meetings_folder"],
     [tauriApi.getModelFile("/m.gguf"), "get_model_file", { path: "/m.gguf" }],
     [
       tauriApi.testNotesServer("http://localhost:1234"),

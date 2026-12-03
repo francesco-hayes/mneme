@@ -173,6 +173,20 @@ impl Host for TauriHost {
         None
     }
 
+    /// NSOpenPanel through `rfd`, as `pick_model_file`.
+    #[cfg(target_os = "macos")]
+    fn pick_meetings_folder(&self, current: &std::path::Path) -> Option<std::path::PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Choose where to save meetings")
+            .set_directory(current)
+            .pick_folder()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn pick_meetings_folder(&self, _current: &std::path::Path) -> Option<std::path::PathBuf> {
+        None
+    }
+
     fn list_server_models(&self, base_url: &str, key: Option<&ApiKey>) -> Result<Vec<String>> {
         chat::list_models(base_url, key).map_err(|e| e.to_string())
     }

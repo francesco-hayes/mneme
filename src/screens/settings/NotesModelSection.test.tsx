@@ -30,11 +30,11 @@ async function openSettings(options: MockOptions = {}) {
 const sources = () =>
   screen.getByRole("radiogroup", { name: "Where the notes model runs" });
 const radio = (name: RegExp) => within(sources()).getByRole("radio", { name });
-/** The "Where notes go" line under the choice, with any note under it. */
+/** The line under the choice saying where notes go to be enhanced, with any note under it. */
 const whereNotesGo = () =>
   // The label is in the line's first paragraph, inside the block.
-  screen.getByText("Where notes go:").parentElement?.parentElement
-    ?.textContent ?? "";
+  screen.getByText("Enhancing:").parentElement?.parentElement?.textContent ??
+  "";
 const savedSource = async () => (await mockApi.getSettings()).notesSource;
 async function press(element: HTMLElement) {
   fireEvent.click(element);

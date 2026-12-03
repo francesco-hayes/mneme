@@ -184,6 +184,13 @@ pub async fn update_settings(
     .await
 }
 
+/// The folder the user picked to save meetings in, or `null` when the
+/// picker was cancelled. Saves nothing.
+#[tauri::command]
+pub async fn choose_meetings_folder(state: State<'_, AppState>) -> CommandResult<Option<String>> {
+    run(state, |core| Ok(core.choose_meetings_folder())).await
+}
+
 #[tauri::command]
 pub async fn list_microphones(state: State<'_, AppState>) -> CommandResult<Vec<dto::Microphone>> {
     run(state, |core| Ok(core.list_microphones())).await

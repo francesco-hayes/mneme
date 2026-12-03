@@ -68,6 +68,9 @@ import type {
   UpdateStatus,
 } from "./types";
 
+/** The folder `chooseMeetingsFolder` picks unless told otherwise. Made up. */
+export const MOCK_MEETINGS_FOLDER = "/Users/you/Notes/Meetings";
+
 /** The model file `chooseModelFile` picks unless told otherwise. Made up. */
 export const MOCK_MODEL_FILE: ModelFileInfo = {
   path: "/Users/you/.lmstudio/models/example/Example-7B-Instruct-Q4_K_M.gguf",
@@ -228,6 +231,8 @@ export interface MockControls {
   failNextEnhance(message?: string): void;
   /** What the next `chooseModelFile` picks; null is the file dialog cancelled. */
   setNextModelFile(file: ModelFileInfo | null): void;
+  /** What the next `chooseMeetingsFolder` picks; null is the dialog cancelled. */
+  setNextMeetingsFolder(path: string | null): void;
   /** Takes a model file off the disk, as moving or deleting it in Finder does. */
   removeModelFile(path: string): void;
   /** The API key `setNotesServerKey` stored, or null. */
@@ -452,6 +457,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
   let notesInstalled: Set<string>;
   let modelFiles: Map<string, ModelFileInfo>;
   let nextModelFile: ModelFileInfo | null;
+  let nextMeetingsFolder: string | null;
   let serverKey: string | null;
   let nextEnhanceFailure: string | null;
   let run: EnhanceRun | null = null;
@@ -560,6 +566,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
       updateChecks: false,
       updateBetas: false,
       skippedVersion: null,
+      meetingsRoot: MOCK_MEETINGS_ROOT,
       ...options.settings,
     };
     appVersion = options.updates?.currentVersion ?? MOCK_APP_VERSION;
@@ -575,6 +582,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
       (options.modelFiles ?? []).map((file) => [file.path, { ...file }]),
     );
     nextModelFile = MOCK_MODEL_FILE;
+    nextMeetingsFolder = MOCK_MEETINGS_FOLDER;
     serverKey = null;
     nextEnhanceFailure = null;
     settings.approvedHosts = [...settings.approvedHosts];
@@ -1418,6 +1426,17 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
         if (patch.approvedHosts !== undefined) {
           next.approvedHosts = [...patch.approvedHosts];
         }
+        // As the backend: the store is switched to the new folder, which a
+        // meeting being recorded would lose.
+        if (
+          patch.meetingsRoot !== undefined &&
+          patch.meetingsRoot !== settings.meetingsRoot &&
+          recording.status !== "idle"
+        ) {
+          throw new Error(
+            "The meetings folder cannot be changed while a meeting is being recorded.",
+          );
+        }
         if (
           next.defaultModelId !== null &&
           !installed.has(next.defaultModelId)
@@ -1553,6 +1572,9 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
           tooLarge: notesModelTooLarge,
         })),
       ),
+
+    chooseMeetingsFolder: () =>
+      call("chooseMeetingsFolder", () => nextMeetingsFolder),
 
     chooseModelFile: () =>
       call("chooseModelFile", () => {
@@ -1692,6 +1714,9 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     },
     setNextModelFile(file) {
       nextModelFile = file === null ? null : { ...file };
+    },
+    setNextMeetingsFolder(path) {
+      nextMeetingsFolder = path;
     },
     removeModelFile(path) {
       modelFiles.delete(path);

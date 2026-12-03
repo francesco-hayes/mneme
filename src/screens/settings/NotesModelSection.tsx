@@ -46,7 +46,7 @@ export interface NotesModelSectionProps {
  * already on this Mac, or a server the user names. Choosing Mneme's list
  * saves it at once; a model file is saved once picked, and a server once its
  * fields are filled in and saved. Under the choice, where it sends a
- * meeting's notes. Then, in a section of its own, whether enhancing starts by
+ * meeting's notes to be enhanced. Then, in a section of its own, whether enhancing starts by
  * itself after each meeting.
  */
 export function NotesModelSection({
@@ -194,7 +194,7 @@ export function NotesModelSection({
 
           <div className={styles.where}>
             <p>
-              <span className={styles.whereLabel}>Where notes go:</span>{" "}
+              <span className={styles.whereLabel}>Enhancing:</span>{" "}
               {whereNotesGo(source)}
             </p>
             {source?.kind === "server" && keepsModelLoaded(source.baseUrl) && (

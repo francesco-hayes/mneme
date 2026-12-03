@@ -221,7 +221,7 @@ pub struct Settings {
     pub default_model_id: Option<String>,
     pub language: String,
     pub global_shortcut: Option<String>,
-    /// Not in the contract; sent as before.
+    /// The folder meetings are saved in.
     pub meetings_root: String,
     pub spellcheck: bool,
     pub microphone_id: Option<String>,

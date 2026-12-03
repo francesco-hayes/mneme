@@ -1,0 +1,18 @@
+/* The folder's path: long, so it breaks anywhere rather than pushing the
+   button off the row. */
+.path {
+  display: block;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.note {
+  display: block;
+  margin-top: 2px;
+}
+
+.message {
+  margin-top: var(--space-2);
+}
