@@ -41,7 +41,7 @@ pnpm tauri build --debug   # debug app at target/debug/bundle/macos/Mneme.app
 pnpm tauri build           # release app at target/release/bundle/macos/Mneme.app
 ```
 
-The first Rust build compiles whisper.cpp and takes several minutes. Builds are unsigned unless you ask otherwise, which is fine on the Mac that built them. An unsigned app is asked for its microphone and system-audio permission again after every rebuild; [docs/release.md](docs/release.md#dev-signing) describes the one-time dev certificate that stops that, and the Developer ID signing and notarization for a release (which needs an Apple Developer account and has not been run).
+The first Rust build compiles whisper.cpp and takes several minutes. Builds are unsigned unless you ask otherwise, which is fine on the Mac that built them. An unsigned app is asked for its microphone and system-audio permission again after every rebuild; [docs/release.md](docs/release.md#dev-signing) describes the one-time dev certificate that stops that, and the Developer ID signing and notarization of a release, which the Release workflow does on GitHub and `scripts/release.sh` does by hand.
 
 ### Development tools
 
@@ -130,7 +130,7 @@ For a private instance with its own timing, call `createMockApi(options)`. `Mock
 
 ## Releasing
 
-Maintainers only. Change the version and push to `main`. GitHub builds the Mac app and makes a draft release with the download attached. You add the notes and publish.
+Maintainers only. Change the version and push to `main`. GitHub builds the Mac app, signs it with the Developer ID, has Apple notarize it, and makes a draft release with the download attached. You add the notes and publish. Signing needs six repository secrets, added once; [docs/release.md](docs/release.md#signing-secrets) lists them and how to make each one.
 
 ![Releasing a new version: set the version, push to main, GitHub checks it is new, builds the app, makes a draft release, you publish it](docs/release-flow.svg)
 

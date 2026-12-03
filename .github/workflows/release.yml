@@ -15,15 +15,34 @@
 #
 # It can also be run by hand (Actions, Release, Run workflow) for an existing
 # tag, to rebuild its files. They replace the files on that tag's release, or
-# a draft is made if it has none.
+# a draft is made if it has none. The tag's own code is built, so this works
+# only for tags that have scripts/notarize.sh (made after 0.2.0); earlier tags
+# were ad hoc signed and fail the signing steps.
 #
 # The tag is created with the workflow's own token, which does not start other
 # workflows, and before the draft, so publishing the draft creates no new tag.
 #
-# The app is signed ad hoc, not with a Developer ID, and not notarized: there
-# is no Apple Developer account yet. People who download it approve it once in
-# System Settings, Privacy & Security, Open Anyway (see README, "Install").
-# Signed and notarized releases are scripts/release.sh, run by hand.
+# The app is signed with the Developer ID certificate, with the hardened
+# runtime, and notarized by Apple; the ticket is stapled to the app and to the
+# disk image, so both open without a Gatekeeper warning, also offline. This is
+# the same as scripts/release.sh, the hand-made path, plus the disk image.
+#
+# It needs six repository secrets (docs/release.md, "Signing secrets"):
+#   APPLE_CERT_P12_BASE64    the Developer ID Application certificate and its
+#                            private key, exported as .p12, base64-encoded
+#   APPLE_CERT_PASSWORD      the password the .p12 was exported with
+#   APPLE_SIGNING_IDENTITY   "Developer ID Application: <name> (<team ID>)"
+#   APPLE_API_KEY_P8_BASE64  an App Store Connect API key (.p8), base64-encoded
+#   APPLE_API_KEY_ID         that key's ID
+#   APPLE_API_ISSUER         the issuer ID of the team's API keys
+# Without any of them the job stops at its first step and names the missing
+# ones. There is no fallback to an unsigned or ad hoc signed build.
+#
+# The secrets are given only to the steps that use them, never printed, and
+# never reach the build step except the identity's name, so Tauri does not try
+# to notarize on its own. The certificate goes into a temporary keychain with
+# a random password; the .p12 and .p8 are written to the runner's temp folder.
+# All three are deleted by a step that runs even when an earlier one fails.
 #
 # Mac only, Apple Silicon only: system audio capture is macOS-only, and the
 # app needs macOS 14.4 or later.
@@ -101,7 +120,9 @@ jobs:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: macos-15
-    timeout-minutes: 60
+    # The build takes about 6 minutes; the two notarizations usually a few
+    # minutes each, but Apple's queue is sometimes slower.
+    timeout-minutes: 90
     concurrency:
       group: release-${{ needs.check.outputs.tag }}
       cancel-in-progress: false
@@ -110,6 +131,35 @@ jobs:
       PRERELEASE: ${{ needs.check.outputs.prerelease }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # Fails in seconds, before anything is built, when a secret is missing.
+      - name: Check the signing secrets are set
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          missing=()
+          for name in APPLE_CERT_P12_BASE64 APPLE_CERT_PASSWORD APPLE_SIGNING_IDENTITY \
+            APPLE_API_KEY_P8_BASE64 APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            list="$(printf '%s, ' "${missing[@]}")"
+            echo "::error::Missing repository secrets: ${list%, }. The release is signed with the Developer ID and notarized, and is not built without them. Add them under Settings, Secrets and variables, Actions; docs/release.md, \"Signing secrets\", says how to make each one."
+            exit 1
+          fi
+          case "$APPLE_SIGNING_IDENTITY" in
+            "Developer ID Application:"*) ;;
+            *)
+              echo "::error::The secret APPLE_SIGNING_IDENTITY must start with \"Developer ID Application:\". Other certificates cannot be notarized for distribution outside the App Store."
+              exit 1
+              ;;
+          esac
+          echo "All six signing secrets are set."
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.sha }}
@@ -151,22 +201,181 @@ jobs:
       - name: Local-only audit
         run: scripts/audit-local-only.sh
 
-      - name: Build
-        run: pnpm tauri build --config src-tauri/tauri.github-release.conf.json
+      - name: Import the signing certificate into a temporary keychain
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          umask 077
+          keychain="$RUNNER_TEMP/mneme-signing.keychain-db"
+          p12="$RUNNER_TEMP/mneme-signing.p12"
+          keychain_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$keychain_password"
 
-      - name: Check the signature
+          printf '%s' "$APPLE_CERT_P12_BASE64" | base64 --decode > "$p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          # Stay unlocked for 6 hours, longer than the job may run.
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$p12" -k "$keychain" -f pkcs12 -P "$APPLE_CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security > /dev/null
+          rm -f "$p12"
+
+          # The certificate's issuer, in case the .p12 was exported without it.
+          # Public, from Apple; it only completes the chain to Apple's root,
+          # which the system already trusts.
+          if ! security find-certificate -c "Developer ID Certification Authority" "$keychain" > /dev/null 2>&1; then
+            curl -fsSL --proto '=https' https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer \
+              -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+            security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain" > /dev/null
+          fi
+
+          # Let codesign use the key without a prompt, and put the keychain
+          # in the search list so codesign (run by Tauri) finds the identity.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "$keychain_password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046 # the list holds paths without spaces
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
+
+          if ! security find-identity -v -p codesigning "$keychain" | grep -qF "\"$APPLE_SIGNING_IDENTITY\""; then
+            echo "::error::The certificate in APPLE_CERT_P12_BASE64 is not a valid code-signing identity named as APPLE_SIGNING_IDENTITY says. security find-identity lists:"
+            security find-identity -v -p codesigning "$keychain"
+            exit 1
+          fi
+          echo "Signing identity found in the temporary keychain."
+
+      # Tauri signs the app and llama.cpp's dylibs with the identity, with the
+      # hardened runtime and the entitlements the config names. Only the
+      # identity's name is given to this step: with an API key in its
+      # environment Tauri would notarize by itself, past the checks below.
+      - name: Build and sign
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: pnpm tauri build --config src-tauri/tauri.release.conf.json
+
+      # The same checks as scripts/release.sh, steps 3 and 3b.
+      - name: Check the signatures
         run: |
           app="target/release/bundle/macos/Mneme.app"
+          echo "APP=$app" >> "$GITHUB_ENV"
           codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -dv "$app" 2>&1 | grep -q '^Signature=adhoc'
+          signature="$(codesign --display --verbose=4 "$app" 2>&1)"
+          echo "$signature" | grep -E '^(Authority|TeamIdentifier|Timestamp)=' || true
+          if ! echo "$signature" | grep -q '^Authority=Developer ID Application:'; then
+            echo "::error::Mneme.app is not signed with a Developer ID Application certificate."
+            exit 1
+          fi
+          if ! echo "$signature" | grep -q 'flags=.*runtime'; then
+            echo "::error::Mneme.app is signed without the hardened runtime; Apple will not notarize it."
+            exit 1
+          fi
+          team="$(echo "$signature" | sed -n 's/^TeamIdentifier=//p')"
+
+          # llama.cpp's six dylibs must be signed by the same team, and
+          # nothing else may sit beside them.
+          frameworks="$app/Contents/Frameworks"
+          want="$(printf '%s\n' libllama.0.dylib libllama-common.0.dylib libggml.0.dylib \
+            libggml-base.0.dylib libggml-cpu.0.dylib libggml-metal.0.dylib | LC_ALL=C sort | xargs)"
+          have="$(find "$frameworks" -maxdepth 1 -name '*.dylib' -exec basename {} \; | LC_ALL=C sort | xargs)"
+          if [ "$have" != "$want" ]; then
+            echo "::error::Contents/Frameworks holds other dylibs than llama.cpp's six: $have"
+            exit 1
+          fi
+          for lib in $want; do
+            codesign --verify --strict --verbose=2 "$frameworks/$lib"
+            lib_signature="$(codesign --display --verbose=4 "$frameworks/$lib" 2>&1)"
+            if ! echo "$lib_signature" | grep -q '^Authority=Developer ID Application:' \
+              || [ "$(echo "$lib_signature" | sed -n 's/^TeamIdentifier=//p')" != "$team" ]; then
+              echo "::error::$lib is not signed with the app's Developer ID (team $team)."
+              exit 1
+            fi
+          done
+          echo "The app and the six dylibs are signed by team $team, hardened runtime on."
+
+      - name: Write the notary key
+        env:
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+        run: |
+          umask 077
+          printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/mneme-notary-key.p8"
+          if ! grep -q 'BEGIN PRIVATE KEY' "$RUNNER_TEMP/mneme-notary-key.p8"; then
+            echo "::error::APPLE_API_KEY_P8_BASE64 does not decode to a .p8 private key."
+            exit 1
+          fi
+
+      # Gatekeeper's assessments may be turned off on the runner; spctl then
+      # accepts anything, which would make the checks below meaningless.
+      - name: Turn on Gatekeeper's assessments
+        run: |
+          spctl --status
+          if ! spctl --status | grep -q 'assessments enabled'; then
+            sudo spctl --global-enable 2>/dev/null || sudo spctl --master-enable
+            spctl --status | grep -q 'assessments enabled'
+          fi
+
+      - name: Notarize and staple the app
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/mneme-notary-key.p8"
+          submit="$RUNNER_TEMP/Mneme-notarize.zip"
+          ditto -c -k --keepParent "$APP" "$submit"
+          scripts/notarize.sh "$submit"
+          rm -f "$submit"
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          assessment="$(spctl --assess --type execute --verbose=4 "$APP" 2>&1)"
+          echo "$assessment"
+          if ! echo "$assessment" | grep -q 'source=Notarized Developer ID'; then
+            echo "::error::Gatekeeper does not report Mneme.app as Notarized Developer ID."
+            exit 1
+          fi
+
+      # A plain disk image: the stapled app and a link to Applications. It is
+      # signed, notarized and stapled too, so opening it gives no warning.
+      - name: Make, notarize and staple the disk image
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/mneme-notary-key.p8"
+          mkdir -p dist-release
+          dmg="dist-release/Mneme-$VERSION-macos-arm64.dmg"
+          staging="$RUNNER_TEMP/dmg"
+          rm -rf "$staging"
+          mkdir -p "$staging"
+          ditto "$APP" "$staging/Mneme.app"
+          ln -s /Applications "$staging/Applications"
+          hdiutil create -volname Mneme -srcfolder "$staging" -fs HFS+ -format UDZO -ov "$dmg"
+          rm -rf "$staging"
+          codesign --sign "$APPLE_SIGNING_IDENTITY" --timestamp \
+            --keychain "$RUNNER_TEMP/mneme-signing.keychain-db" "$dmg"
+          codesign --verify --strict --verbose=2 "$dmg"
+          scripts/notarize.sh "$dmg"
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          assessment="$(spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg" 2>&1)"
+          echo "$assessment"
+          if ! echo "$assessment" | grep -q 'source=Notarized Developer ID'; then
+            echo "::error::Gatekeeper does not report the disk image as Notarized Developer ID."
+            exit 1
+          fi
+
+      # Runs even when a step above failed or the run was cancelled.
+      - name: Delete the keychain and the key files
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/mneme-signing.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP/mneme-signing.p12" "$RUNNER_TEMP/mneme-notary-key.p8" \
+            "$RUNNER_TEMP/Mneme-notarize.zip" "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          echo "Removed."
 
       - name: Collect files
         run: |
-          mkdir -p dist-release
-          dmg="$(ls target/release/bundle/dmg/*.dmg)"
-          cp "$dmg" "dist-release/Mneme-$VERSION-macos-arm64.dmg"
-          ditto -c -k --keepParent target/release/bundle/macos/Mneme.app \
-            "dist-release/Mneme-$VERSION-macos-arm64.zip"
+          ditto -c -k --keepParent "$APP" "dist-release/Mneme-$VERSION-macos-arm64.zip"
           cd dist-release
           shasum -a 256 -- *.dmg *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
