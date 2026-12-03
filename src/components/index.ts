@@ -18,11 +18,13 @@ export { IconButton, type IconButtonProps } from "./IconButton";
 export {
   CheckIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   FolderIcon,
   ChevronUpDownIcon,
   GearIcon,
   InboxIcon,
   MoreIcon,
+  NoteIcon,
   PlusIcon,
   SparkleIcon,
   StackIcon,

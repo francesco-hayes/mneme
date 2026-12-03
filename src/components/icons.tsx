@@ -126,6 +126,24 @@ export function TranscriptIcon() {
   );
 }
 
+/** A page of notes: a meeting in a list. */
+export function NoteIcon() {
+  return (
+    <Icon>
+      <path d="M4 2.5h5.5l3 3V13c0 .3-.2.5-.5.5H4c-.3 0-.5-.2-.5-.5V3c0-.3.2-.5.5-.5z" />
+      <path d="M9.5 2.5v3h3M6 8.5h4M6 11h2.5" />
+    </Icon>
+  );
+}
+
+export function ChevronRightIcon() {
+  return (
+    <Icon>
+      <path d="m6 3 5 5-5 5" />
+    </Icon>
+  );
+}
+
 /** A tick: the chosen item in a list, or something that is in place. */
 export function CheckIcon() {
   return (

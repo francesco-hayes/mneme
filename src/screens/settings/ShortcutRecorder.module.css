@@ -36,14 +36,14 @@
   letter-spacing: 0;
 }
 
-/* Listening: ringed in the accent color whether or not the keyboard put the
-   focus there. */
+/* Listening: ringed and tinted whether or not the keyboard put the focus
+   there. */
 .recording,
 .recording:focus-visible {
-  border-color: transparent;
+  border-color: var(--color-text-secondary);
   outline: 3px solid var(--color-focus-ring);
   outline-offset: 0;
-  background: var(--color-accent-soft);
+  background: var(--color-highlight);
   color: var(--color-text-secondary);
   letter-spacing: 0;
 }

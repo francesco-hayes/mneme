@@ -93,7 +93,6 @@ function SettingsContent({
             <input
               type="checkbox"
               role="switch"
-              className={styles.switch}
               aria-labelledby={spellcheckLabel}
               checked={spellcheck.value}
               onChange={(event) => void spellcheck.save(event.target.checked)}

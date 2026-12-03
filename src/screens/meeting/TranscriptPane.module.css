@@ -27,6 +27,7 @@
 .heading {
   font-size: var(--text-small);
   font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
   line-height: var(--line-tight);
 }
 
@@ -116,8 +117,8 @@
 }
 
 .turn[data-speaker="Me"] .text {
-  border-inline-start-color: var(--color-accent);
-  background: var(--color-accent-soft);
+  border-inline-start-color: var(--color-text);
+  background: var(--color-highlight);
 }
 
 /* The lines of a turn join into one block with rounded outer corners. */

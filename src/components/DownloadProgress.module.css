@@ -13,11 +13,11 @@
   height: 6px;
   overflow: hidden;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-full);
   /* Firefox paints the track from these; WebKit and Chromium from the
      pseudo-elements below. */
   background: var(--color-pressed);
-  color: var(--color-accent);
+  color: var(--color-text);
   -webkit-appearance: none;
   appearance: none;
 }
@@ -27,13 +27,13 @@
 }
 
 .bar::-webkit-progress-value {
-  border-radius: 3px;
-  background: var(--color-accent);
+  border-radius: var(--radius-full);
+  background: var(--color-text);
 }
 
 .bar::-moz-progress-bar {
-  border-radius: 3px;
-  background: var(--color-accent);
+  border-radius: var(--radius-full);
+  background: var(--color-text);
 }
 
 /* Stopping: the bar keeps its length and loses its color. */

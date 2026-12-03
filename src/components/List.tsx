@@ -31,6 +31,8 @@ export function List({ className, onKeyDown, ...rest }: ComponentProps<"ul">) {
 }
 
 export interface ListRowProps {
+  /** Something before the text, such as an icon in a tile. */
+  leading?: ReactNode;
   title: ReactNode;
   /** A second, quieter line under the title. */
   detail?: ReactNode;
@@ -46,6 +48,7 @@ export interface ListRowProps {
 }
 
 export function ListRow({
+  leading,
   title,
   detail,
   meta,
@@ -54,6 +57,9 @@ export function ListRow({
 }: ListRowProps) {
   const body = (
     <>
+      {leading !== undefined && (
+        <span className={styles.leading}>{leading}</span>
+      )}
       <span className={styles.text}>
         <span className={styles.title}>{title}</span>
         {detail !== undefined && (

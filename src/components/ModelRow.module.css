@@ -4,20 +4,21 @@
   border: var(--hairline) solid var(--color-group-border);
   border-radius: var(--radius-panel);
   background: var(--color-group);
+  box-shadow: var(--shadow-raised);
   list-style: none;
 }
 
 .row {
   position: relative;
-  padding: var(--space-2) var(--space-3);
+  padding: 10px var(--space-4);
 }
 
 /* A hairline between rows that stops short of the box's edges. */
 .row + .row::before {
   position: absolute;
   top: 0;
-  right: var(--space-3);
-  left: var(--space-3);
+  right: var(--space-4);
+  left: var(--space-4);
   border-top: var(--hairline) solid var(--color-separator);
   content: "";
 }
@@ -50,23 +51,29 @@
 .name {
   overflow: hidden;
   font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-tight);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* A label beside the name: outlined and quiet. */
 .tag {
   flex: none;
-  padding: 0 6px;
+  padding: 0 5px;
+  border: var(--hairline) solid var(--color-control-border);
   border-radius: var(--radius-small);
-  background: var(--color-hover);
   color: var(--color-text-secondary);
   font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
   line-height: 16px;
   white-space: nowrap;
 }
 
+/* The one worth noticing: a filled wash instead of an outline. */
 .badge {
-  background: var(--color-accent-soft);
+  border-color: transparent;
+  background: var(--color-highlight);
   color: var(--color-text);
 }
 

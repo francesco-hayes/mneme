@@ -7,17 +7,19 @@
   align-items: flex-start;
   justify-content: center;
   padding: 15vh var(--space-4) var(--space-4);
-  background: rgb(0 0 0 / 0.25);
+  background: var(--color-backdrop);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
 }
 
 .dialog {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  width: min(380px, 100%);
-  padding: var(--space-4);
-  border: var(--hairline) solid var(--color-control-border);
-  border-radius: var(--radius-panel);
+  width: min(400px, 100%);
+  padding: var(--space-5);
+  border: var(--hairline) solid var(--color-popover-border);
+  border-radius: var(--radius-dialog);
   background: var(--color-popover);
   box-shadow: var(--shadow-popover);
 }
@@ -27,6 +29,7 @@
   color: var(--color-text);
   font-size: var(--text-headline);
   font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
 }
 
 .message {
@@ -39,5 +42,5 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
-  margin-top: var(--space-2);
+  margin-top: var(--space-3);
 }

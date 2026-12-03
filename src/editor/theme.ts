@@ -34,7 +34,7 @@ const layout = EditorView.theme({
   ".cm-content": {
     // Room under the last line, so typing does not happen on the bottom edge.
     padding: "var(--space-6) 0 30vh",
-    caretColor: "var(--color-accent)",
+    caretColor: "var(--color-text)",
     // The page turns text selection off and the arrow pointer on for the
     // whole window (styles/base.css); the editor turns them back.
     WebkitUserSelect: "text",
@@ -80,7 +80,13 @@ const markdownStyle = HighlightStyle.define([
     fontSize: "0.92em",
   },
   { tag: tags.quote, color: secondary },
-  { tag: tags.link, color: "var(--color-accent)" },
+  // Underlined, since links share the text's color.
+  {
+    tag: tags.link,
+    textDecoration: "underline",
+    textDecorationColor: "var(--color-text-tertiary)",
+    textUnderlineOffset: "2px",
+  },
   // A link's address, a code block's language, a task's checkbox.
   { tag: [tags.url, tags.labelName, tags.string, tags.atom], color: secondary },
   // Markers: `#`, `**`, `_`, backticks, `>`, link brackets, rules. Visible,
