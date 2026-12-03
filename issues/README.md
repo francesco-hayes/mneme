@@ -50,6 +50,7 @@ Statuses: `todo`, `in progress`, `done`, `blocked`, `paused` (stopped part-way o
 | [042](042-enhance-in-app.md) | Enhance in the app: run, cancel, run rules, commands and events | 07, 06 | app | 039, 040, 041, 043; 038 for bundled sources | done | open |
 | [043](043-enhance-ui.md) | Enhanced notes in the UI, against the mock first | 07, 05 | ui | — | done | — |
 | [044](044-prompt-tuning.md) | Prompt tuning on real meetings and fixed test transcripts | 07 | enhance | 042 | todo | open |
+| [045](045-notarized-github-release.md) | The GitHub release is signed with the Developer ID and notarized | 06 | release | 025, 035 | in progress | open |
 
 ## Lanes
 

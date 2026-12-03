@@ -44,7 +44,7 @@ Decided by Francesco on 2026-11-24: the two-hour backlog limit stays, to protect
 ## Unfinished work
 
 - **008 benchmark (on hold by choice, 2026-11-24):** Francesco decided benchmarking is not needed for now. The `mneme-bench` tool is built and its tests pass, but no model has been benchmarked and there is no table. The agent was stopped before reporting, so its behavior is unreviewed. Models in `crates/mneme-transcribe/models/`: tiny.en, base, small, large-v3-turbo. Base and Small are now retired multilingual models, so resuming would first need base.en and small.en downloaded.
-- **Entitlements** are set (audio input only) but have never been embedded by a real signature; the debug build is ad-hoc signed.
+- **Entitlements** (audio input only) were embedded by a real signature for the first time in the notarized 0.2.0-beta.1 build; recording from that build on another Mac has not been tried. The debug build is ad-hoc signed.
 
 ## Weak spots by area
 
@@ -97,9 +97,9 @@ Decided by Francesco on 2026-11-24: the two-hour backlog limit stays, to protect
 
 ### Release
 
-- Neither signing script has run for real. The config overlays were checked against the schema, never through a build.
+- `scripts/release.sh` made a notarized build on 2026-12-03; `scripts/dev-signing.sh` has not run. The Release workflow signs and notarizes too (045), but has not run that way yet: it needs the signing secrets.
 - The local-only audit works on crate names; it cannot see a dependency using the standard library's networking directly.
-- Release output is a zip, not a DMG.
+- `scripts/release.sh` makes only a zip; the Release workflow makes a disk image and a zip.
 
 ## Process notes
 
