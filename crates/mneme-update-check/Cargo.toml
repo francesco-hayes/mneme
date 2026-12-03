@@ -1,0 +1,21 @@
+[package]
+name = "mneme-update-check"
+description = "Asks GitHub whether a newer Mneme is out. Only when the user turned the check on or pressed Check now (issue 046)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# HTTP client for one GET to GitHub's releases API. This crate, the model
+# downloader in mneme-transcribe and the notes server client are the only
+# three allowed to open a network connection (PRD 00, local-only rules;
+# scripts/audit-local-only.sh checks it), and `ureq` is the only dependency
+# here that opens sockets. Same version and features as the other two:
+# blocking, no gzip, no cookies, TLS through `rustls` with the bundled roots.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+# Release tags are compared as semantic versions, betas included. Already in
+# the tree through Tauri.
+semver = "1.0.28"
+serde = { workspace = true }
+serde_json = { workspace = true }

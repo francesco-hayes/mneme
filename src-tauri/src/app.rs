@@ -29,6 +29,9 @@ use crate::dto;
 pub use crate::permissions::PermissionKind;
 use crate::permissions::{self, RequestAction, StartDecision, SystemAudioSeen};
 
+mod updates;
+pub use updates::APP_VERSION;
+
 mod enhance;
 pub use enhance::{
     BundledModel, CANCELLED_BY_MEETING, ModelPlan, NEEDS_HOST_APPROVAL, NEEDS_REPLACE_CONFIRM,
@@ -131,6 +134,17 @@ pub trait Host: Send + Sync + 'static {
     /// Shows the native picker for a `.gguf` file and blocks until it is
     /// closed. `None` when nothing was picked.
     fn pick_model_file(&self) -> Option<PathBuf>;
+    /// Asks GitHub for Mneme's published releases (issue 046). Called only
+    /// when the user turned the automatic check on or pressed Check now.
+    fn fetch_releases(&self) -> Result<Vec<mneme_update_check::Release>>;
+    /// Sends what the last update check found to the window.
+    fn update_status(&self, status: &dto::UpdateStatus);
+    /// Opens a web page in the default browser.
+    fn open_web_page(&self, url: &str) -> Result<()>;
+    /// The version running.
+    fn app_version(&self) -> String {
+        APP_VERSION.to_owned()
+    }
 }
 
 /// A meeting that is being recorded or stopped.
@@ -286,6 +300,11 @@ pub struct AppCore {
     enhancing: Mutex<enhance::Enhancing>,
     /// Signalled whenever a run ends.
     enhance_changed: Condvar,
+    /// What the update checks found, and when the next automatic one is
+    /// due. A leaf: nothing else is locked while it is held.
+    updates: Mutex<updates::Updates>,
+    /// Wakes the update check thread: the setting was turned on, or quit.
+    updates_changed: Condvar,
     /// The core itself, for the threads it starts from `&self`.
     me: Weak<AppCore>,
 }
@@ -351,6 +370,8 @@ impl AppCore {
             tick,
             enhancing: Mutex::default(),
             enhance_changed: Condvar::new(),
+            updates: Mutex::default(),
+            updates_changed: Condvar::new(),
             me: me.clone(),
         }))
     }
@@ -1024,6 +1045,8 @@ impl AppCore {
     /// call more than once.
     pub fn shutdown(&self) {
         self.quitting.store(true, Ordering::SeqCst);
+        // The update check thread ends at its next look.
+        self.updates_changed.notify_all();
         // No run starts once `quitting` is set; one under way is cancelled
         // and its model freed before anything else goes.
         self.cancel_run_for_quit();
@@ -1167,14 +1190,15 @@ impl AppCore {
     /// contract, but in the settings file) is refused during a recording and
     /// otherwise opens, and recovers, a store on it.
     pub fn update_settings(self: &Arc<Self>, patch: &SettingsPatch) -> Result<Settings> {
-        let before = self.settings.get().default_model_id;
+        let before = self.settings.get();
         let result = self.apply_settings(patch);
         if let Ok(after) = &result {
             // Also switches the microphone of a meeting that is recording.
             self.microphone.set(after.microphone_id.clone());
-            if after.default_model_id != before {
+            if after.default_model_id != before.default_model_id {
                 self.warm_up();
             }
+            self.update_settings_changed(&before, after);
         }
         result
     }

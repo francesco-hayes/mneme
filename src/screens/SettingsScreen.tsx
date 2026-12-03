@@ -8,13 +8,14 @@ import { MicrophoneSection } from "./settings/MicrophoneSection";
 import { ModelsSection } from "./settings/ModelsSection";
 import { NotesModelSection } from "./settings/NotesModelSection";
 import { ShortcutRecorder } from "./settings/ShortcutRecorder";
+import { UpdatesSection } from "./settings/UpdatesSection";
 import { useSettingSaver } from "./settings/useSettingSaver";
 import styles from "./SettingsScreen.module.css";
 
 /**
  * Settings: the transcription models and which one is the default, the
  * microphone, spellcheck in the notes, the notes model that enhances them,
- * and the global shortcut. Everything is saved as it is changed. The models, settings
+ * the global shortcut, and updates. Everything is saved as it is changed. The models, settings
  * and downloads live in the model library, so the screen shows a download
  * exactly where it stands each time it is opened.
  */
@@ -123,6 +124,8 @@ function SettingsContent({
           </GroupRow>
         </Group>
       </Section>
+
+      <UpdatesSection settings={settings} />
     </>
   );
 }

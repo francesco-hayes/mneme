@@ -2,16 +2,18 @@
 # Local-only audit for Mneme.
 #
 # Fails (exit 1) if anything that can open a network connection is reachable
-# from the app outside the two crates allowed to use the network, or if the
+# from the app outside the three crates allowed to use the network, or if the
 # app's configuration lets the webview reach a remote host. Read-only: it runs
 # `cargo tree` with `--locked --offline`, `jq` and `grep`, and writes nothing.
 #
 # The rule it enforces (prds/00-foundation.md, "Local-only rules"):
-#   - Exactly two workspace crates may open a network connection: the model
-#     downloader in crates/mneme-transcribe and the notes server client in
-#     crates/mneme-chat-client. Each does so only through ureq. A third
+#   - Exactly three workspace crates may open a network connection: the
+#     model downloader in crates/mneme-transcribe, the notes server client in
+#     crates/mneme-chat-client and the update check in
+#     crates/mneme-update-check. Each does so only through ureq. A fourth
 #     crate that reaches the network fails.
-#   - No updater, analytics or crash-reporting plugin.
+#   - No updater, analytics or crash-reporting plugin. The update check only
+#     asks whether a new version is out; it never downloads or installs one.
 #   - The webview's content security policy allows nothing remote.
 #
 # Usage:
@@ -34,11 +36,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # crate only through HTTP_CLIENT. Each line is "crate:dir", the dir being the
 # only place in that crate's sources allowed to name a standard-library
 # socket type (check 5).
-#   mneme-transcribe   the model downloader (PRD 02)
-#   mneme-chat-client  the notes server client (PRD 07)
+#   mneme-transcribe    the model downloader (PRD 02)
+#   mneme-chat-client   the notes server client (PRD 07)
+#   mneme-update-check  the opt-in check for a new version (issue 046)
 NETWORK_CRATES="
 mneme-transcribe:crates/mneme-transcribe/src/models
 mneme-chat-client:crates/mneme-chat-client/src
+mneme-update-check:crates/mneme-update-check/src
 "
 HTTP_CLIENT="ureq"
 # The crate names, space-separated, and the dirs, one per line.
@@ -76,7 +80,7 @@ DENY_CRATES="$(echo "$DENY_CRATES" | tr '\n' ' ')"
 EXTRA_DENY=""
 
 usage() {
-    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do

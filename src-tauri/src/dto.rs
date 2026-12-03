@@ -228,6 +228,10 @@ pub struct Settings {
     pub notes_source: Option<NotesSource>,
     pub auto_enhance: bool,
     pub approved_hosts: Vec<String>,
+    /// `null` until the user answers whether to check for updates.
+    pub update_checks: Option<bool>,
+    pub update_betas: bool,
+    pub skipped_version: Option<String>,
 }
 
 impl Settings {
@@ -258,6 +262,9 @@ impl Settings {
             }),
             auto_enhance: settings.auto_enhance,
             approved_hosts: settings.approved_hosts,
+            update_checks: settings.update_checks,
+            update_betas: settings.update_betas,
+            skipped_version: settings.skipped_version,
         }
     }
 }
@@ -322,6 +329,36 @@ impl EnhanceState {
             ..Self::ended(id, ENHANCE_ERROR, elapsed_secs)
         }
     }
+}
+
+/// A newer version than the one running (issue 046).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub version: String,
+    /// A beta: marked as a pre-release or with a pre-release part.
+    pub prerelease: bool,
+    /// RFC 3339, or empty when GitHub did not say.
+    pub published_at: String,
+    /// The user chose to skip this version (`skippedVersion`).
+    pub skipped: bool,
+}
+
+/// What the last check found, as `getUpdateStatus` and `checkForUpdates`
+/// resolve and the `update-status` event carries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStatus {
+    /// The version running.
+    pub current_version: String,
+    /// Whether any check succeeded since launch.
+    pub checked: bool,
+    /// The `updateChecks` setting: `null` until the user answers whether
+    /// Mneme should check on its own.
+    pub automatic_checks: Option<bool>,
+    /// The newest newer version, with betas only if the settings ask for
+    /// them. A skipped version is in here too, marked `skipped`.
+    pub update: Option<UpdateInfo>,
 }
 
 /// The `enhance-text` event: the whole text of the current pass so far.
@@ -502,6 +539,9 @@ mod tests {
             }),
             auto_enhance: true,
             approved_hosts: vec!["studio.local".into()],
+            update_checks: Some(true),
+            update_betas: false,
+            skipped_version: None,
         };
         assert_eq!(
             serde_json::to_value(Settings::new(settings, true)).unwrap(),
@@ -512,7 +552,8 @@ mod tests {
                     "kind": "server", "baseUrl": "http://localhost:1234", "model": "m",
                     "contextTokens": 8192, "hasApiKey": true
                 },
-                "autoEnhance": true, "approvedHosts": ["studio.local"]
+                "autoEnhance": true, "approvedHosts": ["studio.local"],
+                "updateChecks": true, "updateBetas": false, "skippedVersion": null
             })
         );
         assert_eq!(

@@ -64,6 +64,8 @@ import type {
   RecordingState,
   Settings,
   TranscriptLine,
+  UpdateInfo,
+  UpdateStatus,
 } from "./types";
 
 /** The model file `chooseModelFile` picks unless told otherwise. Made up. */
@@ -164,7 +166,28 @@ export interface MockOptions {
    * is enhanced in three sections.
    */
   enhance?: { steps?: number; stepMs?: number };
+  /**
+   * Updates (issue 046): the version running (default `MOCK_APP_VERSION`),
+   * what a check finds (`latest`, default none: up to date), and whether a
+   * check already ran at launch (`checked`, default false).
+   */
+  updates?: {
+    currentVersion?: string;
+    latest?: UpdateInfo | null;
+    checked?: boolean;
+  };
 }
+
+/** The version the mock says is running. */
+export const MOCK_APP_VERSION = "0.2.0";
+
+/** A newer version for the update scenarios. Made up. */
+export const MOCK_NEWER_VERSION: UpdateInfo = {
+  version: "0.3.0",
+  prerelease: false,
+  publishedAt: "2026-12-01T10:00:00Z",
+  skipped: false,
+};
 
 /** Test and dev controls. None of this exists on the real API. */
 export interface MockControls {
@@ -211,6 +234,12 @@ export interface MockControls {
   readonly notesServerKey: string | null;
   /** Ids passed to `showInFinder` since the last reset, oldest first. */
   readonly revealedInFinder: readonly string[];
+  /** What the next update check finds; null is up to date. `skipped` is worked out from the settings. */
+  setLatestUpdate(info: UpdateInfo | null): void;
+  /** Runs an update check as the automatic one does: finds the latest and sends the status. */
+  runUpdateCheck(): void;
+  /** Versions passed to `openUpdatePage` since the last reset, oldest first. */
+  readonly updatePagesOpened: readonly string[];
 }
 
 export interface MockApi extends Api {
@@ -243,6 +272,13 @@ export const mockScenarios = {
   enhanced: {
     meetings: (now) => seedMeetingsEnhanced(now),
     settings: { notesSource: MOCK_LAN_SERVER },
+  },
+  /** Not asked yet whether to check for updates: the question shows. */
+  "update-question": { settings: { updateChecks: null } },
+  /** The automatic check is on and found a newer version at launch. */
+  "update-available": {
+    settings: { updateChecks: true },
+    updates: { latest: MOCK_NEWER_VERSION, checked: true },
   },
 } satisfies Record<string, MockOptions>;
 
@@ -407,6 +443,10 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
   let failures: Map<keyof Api, string>;
   let nextDownloadFailure: string | null;
   let revealedInFinder: string[];
+  let appVersion: string;
+  let latestUpdate: UpdateInfo | null;
+  let updateChecked: boolean;
+  let updatePagesOpened: string[];
   let microphones: Microphone[];
   let meetingCounter: number;
   let notesInstalled: Set<string>;
@@ -426,6 +466,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
   const openMeetingListeners = new Set<(meetingId: string) => void>();
   const downloadListeners = new Set<(p: DownloadProgress) => void>();
   const enhanceListeners = new Set<(s: EnhanceState) => void>();
+  const updateStatusListeners = new Set<(s: UpdateStatus) => void>();
   const enhanceTextListeners = new Set<
     (e: { meetingId: string; text: string }) => void
   >();
@@ -514,8 +555,17 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
       notesSource: null,
       autoEnhance: false,
       approvedHosts: [],
+      // Answered, so the question does not show in every test; the
+      // `update-question` scenario leaves it unanswered as a new install has it.
+      updateChecks: false,
+      updateBetas: false,
+      skippedVersion: null,
       ...options.settings,
     };
+    appVersion = options.updates?.currentVersion ?? MOCK_APP_VERSION;
+    latestUpdate = options.updates?.latest ?? null;
+    updateChecked = options.updates?.checked ?? false;
+    updatePagesOpened = [];
     enhanceSteps = Math.max(1, options.enhance?.steps ?? 20);
     enhanceStepMs = options.enhance?.stepMs ?? 200;
     notesModelTooLarge = options.notesModelTooLarge ?? false;
@@ -552,6 +602,31 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     return (
       MOCK_MODEL_CATALOG.find((model) => installed.has(model.id))?.id ?? null
     );
+  }
+
+  /** What the last update check found, as the backend reports it. */
+  function updateStatus(): UpdateStatus {
+    const offered =
+      updateChecked &&
+      latestUpdate !== null &&
+      (!latestUpdate.prerelease || settings.updateBetas);
+    return {
+      currentVersion: appVersion,
+      checked: updateChecked,
+      automaticChecks: settings.updateChecks,
+      update:
+        offered && latestUpdate !== null
+          ? {
+              ...latestUpdate,
+              skipped: settings.skippedVersion === latestUpdate.version,
+            }
+          : null,
+    };
+  }
+
+  function emitUpdateStatus() {
+    const status = updateStatus();
+    for (const listener of [...updateStatusListeners]) listener({ ...status });
   }
 
   /** Runs one API call: the optional delay, then a failure queued by `failNext`, then the call. */
@@ -1351,7 +1426,12 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
             `Model ${next.defaultModelId} is not installed, so it cannot be the default.`,
           );
         }
+        const updatesChanged =
+          next.updateChecks !== settings.updateChecks ||
+          next.updateBetas !== settings.updateBetas ||
+          next.skippedVersion !== settings.skippedVersion;
         settings = next;
+        if (updatesChanged) emitUpdateStatus();
         return { ...settings };
       }),
 
@@ -1508,6 +1588,29 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
           };
         }
       }),
+
+    // Updates (issue 046).
+    getUpdateStatus: () => call("getUpdateStatus", () => updateStatus()),
+    checkForUpdates: () =>
+      call("checkForUpdates", () => {
+        updateChecked = true;
+        emitUpdateStatus();
+        return updateStatus();
+      }),
+    onUpdateStatus: (cb) => {
+      updateStatusListeners.add(cb);
+      return () => {
+        updateStatusListeners.delete(cb);
+      };
+    },
+    openUpdatePage: (version) =>
+      call("openUpdatePage", () => {
+        // The backend builds the page from a semantic version and nothing else.
+        if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
+          throw new Error("That is not a version of Mneme.");
+        }
+        updatePagesOpened.push(version);
+      }),
   };
 
   const mock: MockControls = {
@@ -1598,6 +1701,16 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     },
     get revealedInFinder() {
       return [...revealedInFinder];
+    },
+    setLatestUpdate(info) {
+      latestUpdate = info === null ? null : { ...info };
+    },
+    runUpdateCheck() {
+      updateChecked = true;
+      emitUpdateStatus();
+    },
+    get updatePagesOpened() {
+      return [...updatePagesOpened];
     },
   };
 

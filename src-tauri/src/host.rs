@@ -16,7 +16,9 @@ use mneme_pipeline::{AudioSource, Transcriber};
 use mneme_transcribe::WhisperEngine;
 use tauri::{AppHandle, Emitter};
 
-use crate::app::{BundledModel, Host, ModelPlan, OpenedModel, PermissionKind, Result, ServerModel};
+use crate::app::{
+    APP_VERSION, BundledModel, Host, ModelPlan, OpenedModel, PermissionKind, Result, ServerModel,
+};
 use crate::dto;
 use crate::tray;
 
@@ -29,6 +31,8 @@ pub const DOWNLOAD_PROGRESS_EVENT: &str = "download-progress";
 pub const ENHANCE_STATE_EVENT: &str = "enhance-state";
 /// Event carrying `{ meetingId, text }`: the enhanced text so far.
 pub const ENHANCE_TEXT_EVENT: &str = "enhance-text";
+/// Event carrying an `UpdateStatus`, after every update check.
+pub const UPDATE_STATUS_EVENT: &str = "update-status";
 
 pub struct TauriHost {
     app: AppHandle,
@@ -41,7 +45,8 @@ impl TauriHost {
 }
 
 /// Runs `/usr/bin/open` with these arguments. `open` hands the request to
-/// Finder or System Settings and returns; it opens no network connection.
+/// Finder, System Settings or the browser and returns; it opens no network
+/// connection itself.
 fn open(arguments: &[&std::ffi::OsStr]) -> Result<()> {
     let status = Command::new("/usr/bin/open")
         .args(arguments)
@@ -170,6 +175,24 @@ impl Host for TauriHost {
 
     fn list_server_models(&self, base_url: &str, key: Option<&ApiKey>) -> Result<Vec<String>> {
         chat::list_models(base_url, key).map_err(|e| e.to_string())
+    }
+
+    fn fetch_releases(&self) -> Result<Vec<mneme_update_check::Release>> {
+        mneme_update_check::fetch_releases(APP_VERSION).map_err(|e| e.to_string())
+    }
+
+    fn update_status(&self, status: &dto::UpdateStatus) {
+        if let Err(error) = self.app.emit(UPDATE_STATUS_EVENT, status.clone()) {
+            eprintln!("mneme: sending the update status: {error}");
+        }
+    }
+
+    fn open_web_page(&self, url: &str) -> Result<()> {
+        // Only an https page; `open` hands it to the default browser.
+        if !url.starts_with("https://") {
+            return Err(format!("Not a web page: {url}"));
+        }
+        open(&[std::ffi::OsStr::new(url)])
     }
 }
 
