@@ -47,24 +47,19 @@ export function MeetingsFolderRow({ folder }: MeetingsFolderRowProps) {
     <GroupRow
       label="Save meetings in"
       labelId={labelId}
-      description={
-        <>
-          <span className={`${styles.path} selectable`} title={folder.value}>
-            {folder.value}
-          </span>
-          <span className={styles.note}>
-            Meetings already saved stay where they are. Mneme shows the meetings
-            in the folder you choose.
-          </span>
-        </>
-      }
+      description="Where Mneme keeps your meetings. Changing it moves nothing."
       below={
-        error !== null && (
-          <InlineError
-            className={styles.message}
-            message={`Could not change the folder: ${error}`}
-          />
-        )
+        <>
+          <div className={`${styles.path} selectable`} title={folder.value}>
+            {folder.value}
+          </div>
+          {error !== null && (
+            <InlineError
+              className={styles.message}
+              message={`Could not change the folder: ${error}`}
+            />
+          )}
+        </>
       }
     >
       <Button

@@ -1,16 +1,15 @@
-/* The folder's path: long, so it breaks anywhere rather than pushing the
-   button off the row. */
+/* The folder's path, on its own line under the row, like a read-only field:
+   long, so it breaks anywhere rather than crowding the button. */
 .path {
-  display: block;
+  margin-top: var(--space-2);
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-highlight);
   color: var(--color-text);
   font-family: var(--font-mono);
   font-size: var(--text-small);
+  line-height: var(--line-body);
   overflow-wrap: anywhere;
-}
-
-.note {
-  display: block;
-  margin-top: 2px;
 }
 
 .message {
