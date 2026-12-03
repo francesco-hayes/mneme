@@ -169,18 +169,35 @@ fn strip_speaker(line: &str) -> Option<&str> {
     fits.then(|| rest.trim_start())
 }
 
-/// Notes with a `- ` in front of every plain line, for a meeting without
-/// typed notes: the model sometimes writes one point per line without a
-/// list marker, which Markdown would join into one paragraph. Headings,
-/// list items, quotes, tables, code and blank lines are left as they are.
-pub fn bullet_plain_lines(text: &str) -> String {
+/// The notes with Markdown lists made consistent: every bullet is `- `
+/// (the model sometimes writes `*   ` or `+ `), and a plain line gets a
+/// `- ` in front (the model sometimes drops the marker, and Markdown would
+/// join such lines into one paragraph). Left as they are: the `Overview`
+/// section (sentences), headings, numbered items, quotes, tables, code,
+/// blank lines, bold lines and "None recorded.".
+pub fn tidy_lists(text: &str) -> String {
     let mut in_code = false;
+    let mut in_overview = false;
     text.lines()
         .map(|line| {
+            let indent = &line[..line.len() - line.trim_start().len()];
             let trimmed = line.trim_start();
             if trimmed.starts_with("```") {
                 in_code = !in_code;
                 return line.to_owned();
+            }
+            if in_code {
+                return line.to_owned();
+            }
+            if let Some(name) = heading_name(line) {
+                in_overview = name == "overview";
+                return line.to_owned();
+            }
+            if let Some(rest) = ["- ", "* ", "+ "]
+                .iter()
+                .find_map(|marker| trimmed.strip_prefix(marker))
+            {
+                return format!("{indent}- {}", rest.trim_start());
             }
             let numbered = {
                 let digits = trimmed.len()
@@ -189,15 +206,15 @@ pub fn bullet_plain_lines(text: &str) -> String {
                         .len();
                 digits > 0 && trimmed[digits..].starts_with(". ")
             };
-            let plain = !in_code
+            let plain = !in_overview
                 && !trimmed.is_empty()
                 && !numbered
-                && !["#", "- ", "* ", "+ ", ">", "|"]
-                    .iter()
-                    .any(|marker| trimmed.starts_with(marker))
-                && !(trimmed.starts_with("**") && trimmed.ends_with("**"));
+                && !trimmed.starts_with('>')
+                && !trimmed.starts_with('|')
+                && !(trimmed.starts_with("**") && trimmed.ends_with("**"))
+                && !trimmed.eq_ignore_ascii_case("none recorded.");
             if plain {
-                format!("- {trimmed}")
+                format!("{indent}- {trimmed}")
             } else {
                 line.to_owned()
             }
@@ -231,15 +248,19 @@ mod tests {
     use mneme_core::Speaker;
 
     #[test]
-    fn plain_lines_get_a_bullet_and_everything_else_is_left() {
-        let text = "# Title\n\n## Topic\nYou asked for the budget.\n  Acme agreed.\n- Already a bullet\n\
-                    1. Numbered\n> Quote\n| a | b |\n**Bold heading**\n```\ncode line\n```\n\n\
-                    ## Action items\n- [ ] You: send it";
+    fn lists_are_tidied_and_everything_else_is_left() {
+        let text = "# Title\n\n## Overview\nYou met Acme about the launch.\nIt moved to Friday.\n\n\
+                    ## Topic\nYou asked for the budget.\n  Acme agreed.\n- Already a bullet\n\
+                    *   A star bullet\n  + A nested plus\n* [ ] Star task\n1. Numbered\n> Quote\n\
+                    | a | b |\n**Bold heading**\n```\ncode line\n```\n\n\
+                    ## Decisions\nNone recorded.\n\n## Action items\n- [ ] You: send it";
         assert_eq!(
-            bullet_plain_lines(text),
-            "# Title\n\n## Topic\n- You asked for the budget.\n- Acme agreed.\n- Already a bullet\n\
-             1. Numbered\n> Quote\n| a | b |\n**Bold heading**\n```\ncode line\n```\n\n\
-             ## Action items\n- [ ] You: send it"
+            tidy_lists(text),
+            "# Title\n\n## Overview\nYou met Acme about the launch.\nIt moved to Friday.\n\n\
+             ## Topic\n- You asked for the budget.\n  - Acme agreed.\n- Already a bullet\n\
+             - A star bullet\n  - A nested plus\n- [ ] Star task\n1. Numbered\n> Quote\n\
+             | a | b |\n**Bold heading**\n```\ncode line\n```\n\n\
+             ## Decisions\nNone recorded.\n\n## Action items\n- [ ] You: send it"
         );
     }
 

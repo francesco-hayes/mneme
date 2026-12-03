@@ -489,22 +489,23 @@ fn cancel_during_the_last_pass_stops_the_run() {
 }
 
 #[test]
-fn plain_lines_get_bullets_only_when_there_were_no_typed_notes() {
-    let reply = "# Plan\n\n## Release\nYou will ship on Friday.\n\n\
-                 ## Decisions\nShip on Friday.\n\n## Action items\n- [ ] You: write the notes";
-    let without_notes =
-        MeetingInput::from_files("M", "d", "", "[00:00:01] Me: We ship on Friday.\n", "");
-    let markdown = run(&without_notes, FakeModel::new(8_192).reply(reply))
-        .result
-        .unwrap()
-        .markdown;
-    assert!(markdown.contains("## Release\n- You will ship on Friday.\n"));
-    assert!(markdown.contains("## Decisions\n- Ship on Friday.\n"));
-
-    // With typed notes, their own lines are left as written.
-    let markdown = run(&short_meeting(), FakeModel::new(8_192).reply(reply))
-        .result
-        .unwrap()
-        .markdown;
-    assert_eq!(markdown, reply);
+fn every_run_gets_consistent_bullets_and_the_overview_stays_sentences() {
+    let reply = "# Plan\n\n## Overview\nYou went over the release.\nIt ships on Friday.\n\n\
+                 ## Release\nYou will ship on Friday.\n*   Them will test it.\n\n\
+                 ## Decisions\nShip on Friday.\n\n## Action items\nNone recorded.";
+    for input in [
+        short_meeting(),
+        MeetingInput::from_files("M", "d", "", "[00:00:01] Me: We ship on Friday.\n", ""),
+    ] {
+        let markdown = run(&input, FakeModel::new(8_192).reply(reply))
+            .result
+            .unwrap()
+            .markdown;
+        assert_eq!(
+            markdown,
+            "# Plan\n\n## Overview\nYou went over the release.\nIt ships on Friday.\n\n\
+             ## Release\n- You will ship on Friday.\n- Them will test it.\n\n\
+             ## Decisions\n- Ship on Friday.\n\n## Action items\nNone recorded."
+        );
+    }
 }

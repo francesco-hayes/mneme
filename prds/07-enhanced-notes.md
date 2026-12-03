@@ -123,13 +123,15 @@ The user picks one source in Settings. All three share the prompt, the long-meet
 ### What comes out
 
 - Markdown, written to the user as "you", in this order:
+  - A `# Title` line, then an **Overview**: two or three sentences on what the meeting was about and what came out of it (decided 2026-12-03).
   - My notes as the outline: my headings and bullets keep their order and wording where possible, with detail from the transcript added under them.
   - Anything important the notes missed, under a heading of its own.
   - **Decisions**: one line each, including choices someone reports having already made.
   - **Action items**: `- [ ] Who: what`, where Who is You, the other side, or a name said in the transcript. Leave it out when no one was named. Advice is an action item only if the user agreed to it.
 - Who said what is kept: the other side's advice stays theirs ("Acme suggested…") and never becomes the user's own fact or plan.
 - The model may only use facts from the notes and transcript. When the transcript is unclear it leaves the passage out instead of guessing. Gap markers in the transcript are not filled in.
-- If notes are empty, the outline is two to five topic sections from the transcript, in meeting order, one `- ` bullet per line (added in code where the model leaves it out).
+- If notes are empty, the outline is two to five topic sections from the transcript, in meeting order.
+- Lists are `- ` bullets throughout. Code makes sure of it: other markers become `- `, and a plain line outside the Overview gets one (the model sometimes drops them, and Markdown would join such lines into a paragraph).
 - If the reply has no Decisions and Action items sections, or has them out of order, a last, short pass writes them from the finished notes instead of failing the run. Qwen3.5 4B sometimes stops before those sections (issue 044). It is only a fallback: reading the notes alone, the model turned advice into action items.
 - A first line `# Title` suggests a title.
 - Output that copies transcript lines instead of writing notes is a failed run with its own error, and is not saved.

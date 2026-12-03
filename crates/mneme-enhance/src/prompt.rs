@@ -18,7 +18,7 @@ use crate::timeline::NoteLine;
 
 /// The version of `prompts/notes.md`, recorded in every `enhanced.md`
 /// (`prompt_version`). A test checks that it matches the file.
-pub const PROMPT_VERSION: u32 = 2;
+pub const PROMPT_VERSION: u32 = 3;
 
 const PROMPT_FILE: &str = include_str!("../prompts/notes.md");
 
@@ -371,11 +371,10 @@ mod tests {
         assert!(user.contains(
             "## Transcript\n\n[00:00:01] Team: Hi.\n[00:00:03] You: [not transcribed]\n"
         ));
-        assert!(
-            user.ends_with(
-                "Now write the notes. End with `## Decisions` and then `## Action items`."
-            )
-        );
+        assert!(user.ends_with(
+            "Now write the notes. Start with the title and `## Overview`; \
+             end with `## Decisions` and then `## Action items`."
+        ));
     }
 
     #[test]

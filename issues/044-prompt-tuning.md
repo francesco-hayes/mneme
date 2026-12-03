@@ -64,8 +64,25 @@ Version 2 with Qwen3.5 4B on this Mac (one greedy run each):
 
 What is still weak: Decisions are "None recorded." in every run of every version, even for a choice reported in the meeting; a 4B model seems not to follow that rule. And single runs vary a lot with small input changes, so a version should be judged over several meetings.
 
+### Prompt version 3 (2026-12-03)
+
+Francesco re-enhanced A in the app with version 2 and asked for proper Markdown bullets throughout and an overview at the top, always. Version 3:
+- Adds `## Overview` under the title: two or three plain sentences on what the meeting was about and what came out of it, written to the user. The merge pass writes one for the whole meeting.
+- Asks for `- ` bullets, and code makes them consistent in every run (`output::tidy_lists`): `*` and `+` markers become `- `, a plain line outside the Overview gets one, and "None recorded." is left as it is. Version 2 added bullets only when there were no typed notes.
+
+With Qwen3.5 4B on this Mac:
+
+| Run | Time | Result |
+| --- | --- | --- |
+| A, current title | 52 s | Overview of two good sentences; 4 topic sections; but an "Also discussed" section without typed notes that repeats points, and 4 action items, 2 of them advice |
+| A, original title | 43 s | Overview; 5 topic sections (version 2 ignored the sections rule on this run); the 3 real action items; about 2 small errors |
+| B | 27 s | Overview; 5 topic sections |
+
+Decisions are still "None recorded." everywhere.
+
 ### Still to do
 
-- Francesco re-enhances A in the app and reads it.
+- Francesco re-enhances A in the app with version 3 and reads it.
+- "Also discussed" appears sometimes without typed notes; drop it in code when there are no notes, if it keeps happening.
 - The test meetings in `tests/data/` and the integration test (scope 1 and 3).
 - A script that runs the bundled model over a list of real meetings on this Mac and saves the outputs in an ignored folder, so prompt versions can be compared over several meetings rather than one.

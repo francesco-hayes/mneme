@@ -1,5 +1,5 @@
 <!--
-Mneme's notes prompt. version: 2
+Mneme's notes prompt. version: 3
 
 History: version 1 was spikes/037-llm/prompts/v0.md plus a rule on note
 times. Version 2 (issue 044, 2026-12-03) comes from experiments with
@@ -15,6 +15,10 @@ Qwen3.5 4B on real meetings, which are not in this repo:
   sometimes stops before them), a short pass over the finished notes writes
   them (the Actions parts). That pass is only a fallback: reading the notes
   alone, it turned advice into action items.
+
+Version 3 (2026-12-03, asked for by Francesco after reading version 2's
+notes): an `## Overview` of two or three sentences under the title, always,
+and `- ` bullets throughout (also made sure of in code, src/output.rs).
 
 Any change to the text below is a new version: bump the number on the first
 line of this comment and PROMPT_VERSION in src/prompt.rs (a test checks that
@@ -39,17 +43,18 @@ Rules:
 - Keep what each person said they will do, under the topic it came up in.
 - Write notes, not a play-by-play: leave out who asked what and keep the answers, facts and advice.
 - Keep things in the order they were said. If a passage is unclear or garbled, leave it out instead of guessing.
-- Short bullets, one point each.
+- Short `- ` bullets, one point each.
 - A note line may end with "(typed at hh:mm:ss)": when it was typed, on the transcript's clock. Use it to find the part of the transcript the line is about. Do not copy these times into the output.
 - If there are notes, keep their headings and bullets, in order and in their wording where possible, and add detail from the transcript under them. If there are no notes, build the outline from the transcript.
 - Write plain Markdown. No preamble, no closing remarks.
 
 Output, in this order:
 1. A first line `# Title`: a short title for the meeting (at most six words).
-2. The notes as the outline, with detail from the transcript. If there are no notes: two to five `## ` sections, one per topic, in the order the topics came up; put each piece of {them}'s advice under the topic it was about.
-3. Only if there are notes: `## Also discussed`, anything important the notes missed (leave it out if there is nothing).
-4. `## Decisions`: what has been decided, one line each. This includes choices someone reports having already made ("You chose the cheaper quote"). Advice and open questions are not decisions. Write "None recorded." only if there were none.
-5. `## Action items`: `- [ ] Who: what`, where Who is You, {them}, or a name said in the transcript. Include what someone said they will do. A suggestion from {them} is an action item for You only if You agreed to do it. General advice is not an action item. Leave Who out when no one was named. Write "None recorded." if there were none.
+2. `## Overview`: two or three plain sentences, not bullets: what the meeting was about and what came out of it, written to You.
+3. The notes as the outline, with detail from the transcript. If there are no notes: two to five `## ` sections, one per topic, in the order the topics came up; put each piece of {them}'s advice under the topic it was about.
+4. Only if there are notes: `## Also discussed`, anything important the notes missed (leave it out if there is nothing).
+5. `## Decisions`: what has been decided, one line each. This includes choices someone reports having already made ("You chose the cheaper quote"). Advice and open questions are not decisions. Write "None recorded." only if there were none.
+6. `## Action items`: `- [ ] Who: what`, where Who is You, {them}, or a name said in the transcript. Include what someone said they will do. A suggestion from {them} is an action item for You only if You agreed to do it. General advice is not an action item. Leave Who out when no one was named. Write "None recorded." if there were none.
 
 # User
 
@@ -64,7 +69,7 @@ Date: {date}
 
 {transcript}
 
-Now write the notes. End with `## Decisions` and then `## Action items`.
+Now write the notes. Start with the title and `## Overview`; end with `## Decisions` and then `## Action items`.
 
 # Part user
 
@@ -93,15 +98,16 @@ Rules:
 - "{them}" is the other person or people on the call. Keep who said what, as the parts have it.
 - If there are notes of mine, keep their headings and bullets, in order and in their wording where possible, and put the detail from the parts under them. If there are none, write two to five `## ` sections, one per topic, in meeting order.
 - Say each thing once: merge what the parts repeat.
-- Short bullets, one point each.
+- Short `- ` bullets, one point each.
 - Write plain Markdown. No preamble, no closing remarks.
 
 Output, in this order:
 1. A first line `# Title`: a short title for the whole meeting (at most six words).
-2. The notes as the outline, with detail from the parts.
-3. Only if there are notes of mine: `## Also discussed`, anything important my notes missed (leave it out if there is nothing).
-4. `## Decisions`: one line each, from all parts. Write "None recorded." if there were none.
-5. `## Action items`: `- [ ] Who: what`, from all parts, where Who is You, {them}, or a name the parts give. Leave Who out when no one was named. Write "None recorded." if there were none.
+2. `## Overview`: two or three plain sentences, not bullets, for the whole meeting: what it was about and what came out of it, written to you. Replace the parts' own overviews.
+3. The notes as the outline, with detail from the parts.
+4. Only if there are notes of mine: `## Also discussed`, anything important my notes missed (leave it out if there is nothing).
+5. `## Decisions`: one line each, from all parts. Write "None recorded." if there were none.
+6. `## Action items`: `- [ ] Who: what`, from all parts, where Who is You, {them}, or a name the parts give. Leave Who out when no one was named. Write "None recorded." if there were none.
 
 # Merge user
 
@@ -116,7 +122,7 @@ Date: {date}
 
 {drafts}
 
-Now merge them. End with `## Decisions` and then `## Action items`.
+Now merge them. Start with the title and `## Overview`; end with `## Decisions` and then `## Action items`.
 
 # Actions system
 

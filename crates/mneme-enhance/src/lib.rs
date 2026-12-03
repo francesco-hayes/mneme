@@ -367,10 +367,7 @@ fn finish(
     on_text: &mut impl FnMut(&str),
     cancel: &AtomicBool,
 ) -> Result<Enhanced, EnhanceError> {
-    let mut reply = output::clean(&text);
-    if input.notes.trim().is_empty() {
-        reply = output::bullet_plain_lines(&reply);
-    }
+    let reply = output::tidy_lists(&output::clean(&text));
     if reply.is_empty() {
         return Err(EnhanceError::EmptyOutput);
     }
@@ -400,7 +397,7 @@ fn finish(
     )?);
     output::check_sections(&sections)?;
 
-    let markdown = format!("{notes}\n\n{}", sections_only(&sections));
+    let markdown = output::tidy_lists(&format!("{notes}\n\n{}", sections_only(&sections)));
     Ok(Enhanced {
         title: output::suggested_title(&markdown),
         markdown,
