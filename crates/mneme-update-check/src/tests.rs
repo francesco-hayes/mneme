@@ -194,3 +194,54 @@ fn nothing_listening_is_unreachable() {
     assert!(matches!(error, CheckError::Unreachable(_)), "{error:?}");
     assert!(error.to_string().starts_with("Could not reach GitHub: "));
 }
+
+#[test]
+fn a_release_with_an_update_manifest_is_installable() {
+    let mut installable = DOWNLOADS.to_vec();
+    installable.extend([
+        "Mneme-x-macos-arm64.app.tar.gz",
+        "Mneme-x-macos-arm64.app.tar.gz.sig",
+        "latest.json",
+    ]);
+    let json = format!(
+        "[{}]",
+        [
+            release("v0.4.0-beta.1", true, false, &installable),
+            release("v0.3.0", false, false, DOWNLOADS),
+            release("v0.2.9", false, false, &["latest.json.bak", "Mneme.dmg"]),
+        ]
+        .join(",")
+    );
+    let releases = parsed(&json);
+    assert_eq!(versions(&releases), ["0.4.0-beta.1", "0.3.0", "0.2.9"]);
+    let installable: Vec<bool> = releases.iter().map(|r| r.installable).collect();
+    assert_eq!(installable, [true, false, false]);
+}
+
+#[test]
+fn the_update_manifest_is_built_from_a_checked_version() {
+    assert_eq!(
+        update_manifest("0.4.0-beta.1").as_deref(),
+        Some(
+            "https://github.com/francesco-hayes/mneme/releases/download/v0.4.0-beta.1/latest.json"
+        )
+    );
+    assert_eq!(
+        update_manifest(" 1.2.3 ").as_deref(),
+        Some("https://github.com/francesco-hayes/mneme/releases/download/v1.2.3/latest.json")
+    );
+    assert_eq!(
+        release_files("1.2.3").as_deref(),
+        Some("https://github.com/francesco-hayes/mneme/releases/download/v1.2.3/")
+    );
+    for bad in [
+        "",
+        "latest",
+        "v1.2.3",
+        "1.2.3/../../x",
+        "https://evil.invalid/1.2.3",
+    ] {
+        assert_eq!(update_manifest(bad), None, "{bad}");
+        assert_eq!(release_files(bad), None, "{bad}");
+    }
+}

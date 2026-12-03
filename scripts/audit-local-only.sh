@@ -2,9 +2,10 @@
 # Local-only audit for Mneme.
 #
 # Fails (exit 1) if anything that can open a network connection is reachable
-# from the app outside the three crates allowed to use the network, or if the
-# app's configuration lets the webview reach a remote host. Read-only: it runs
-# `cargo tree` with `--locked --offline`, `jq` and `grep`, and writes nothing.
+# from the app outside the three crates and the one plugin allowed to use the
+# network, or if the app's configuration lets the webview reach a remote host.
+# Read-only: it runs `cargo tree` and `cargo metadata` with `--locked
+# --offline`, `jq` and `grep`, and writes nothing.
 #
 # The rule it enforces (prds/00-foundation.md, "Local-only rules"):
 #   - Exactly three workspace crates may open a network connection: the
@@ -12,8 +13,13 @@
 #     crates/mneme-chat-client and the update check in
 #     crates/mneme-update-check. Each does so only through ureq. A fourth
 #     crate that reaches the network fails.
-#   - No updater, analytics or crash-reporting plugin. The update check only
-#     asks whether a new version is out; it never downloads or installs one.
+#   - One plugin may too: tauri-plugin-updater, which downloads a new version
+#     when the user presses Install (issue 047), through its own HTTP client
+#     (reqwest). The features that client switches on in crates the rest of
+#     the app also uses (tokio's `net`) are accepted only when nothing else
+#     switches them on. Its config must check signatures and versions, and
+#     the webview gets no updater permission: it is called from Rust only.
+#   - No other updater, and no analytics or crash-reporting plugin.
 #   - The webview's content security policy allows nothing remote.
 #
 # Usage:
@@ -45,6 +51,9 @@ mneme-chat-client:crates/mneme-chat-client/src
 mneme-update-check:crates/mneme-update-check/src
 "
 HTTP_CLIENT="ureq"
+# The one plugin allowed to reach the network, outside the crates above
+# (issue 047). Everything only it brings in is its HTTP stack.
+UPDATER_PLUGIN="tauri-plugin-updater"
 # The crate names, space-separated, and the dirs, one per line.
 NETWORK_CRATE_NAMES="$(echo "$NETWORK_CRATES" | awk -F: 'NF { printf "%s%s", sep, $1; sep = " " }')"
 NETWORK_DIRS="$(echo "$NETWORK_CRATES" | awk -F: 'NF { print $2 }')"
@@ -80,7 +89,7 @@ DENY_CRATES="$(echo "$DENY_CRATES" | tr '\n' ' ')"
 EXTRA_DENY=""
 
 usage() {
-    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -200,25 +209,158 @@ for crate in $NETWORK_CRATE_NAMES; do
     fi
 done
 
-echo "1. Network-capable crates outside $NETWORK_CRATE_NAMES"
+# The updater plugin, if the app has it: pruned like the network crates, and
+# the packages only it brings in (its HTTP stack) are listed, so a feature
+# they switch on elsewhere can be told apart from one the app asks for.
+UPDATER_ONLY=""
+if echo "$ALL" | grep -q "^$UPDATER_PLUGIN|"; then
+    PRUNE_ARGS+=(--prune "$UPDATER_PLUGIN")
+    ALL_PRUNE_ARGS+=(--prune "$UPDATER_PLUGIN")
+    UPDATER_ONLY="$(comm -23 \
+        <(echo "$ALL" | cut -d'|' -f1 | sort -u) \
+        <(tree --workspace --prune "$UPDATER_PLUGIN" | cut -d'|' -f1 | sort -u))"
+fi
+is_updater_only() { [ -n "$UPDATER_ONLY" ] && echo "$UPDATER_ONLY" | grep -q -x -F "$1"; }
+
+# Prints what switches on feature $2 of crate $1, one per line: a package
+# name, or "CRATE:FEATURE" for a feature (of this crate or another) that
+# switches it on.
+direct_enablers() {
+    cargo tree --locked --offline -e normal,build,features --workspace -i "$1" \
+        --no-dedupe --prefix depth --depth 2 2>/dev/null \
+        | awk -v want="$1 feature \"$2\"" '
+            {
+                match($0, /^[0-9]+/)
+                d = substr($0, 1, RLENGTH) + 0
+                node = substr($0, RLENGTH + 1)
+                sub(/ \(\*\)$/, "", node)
+            }
+            d == 1 { inside = (node == want); next }
+            inside && d == 2 {
+                split(node, w, " ")
+                if (w[2] == "feature") {
+                    f = node
+                    sub(/^[^"]*"/, "", f)
+                    sub(/"$/, "", f)
+                    print w[1] ":" f
+                } else print w[1]
+            }' | sort -u
+}
+
+# True when feature $2 of crate $1 is switched on only by packages that only
+# the updater brings in, following the features that switch it on (a feature
+# of one of those packages counts as the package). Prints those packages.
+updater_enabled() {
+    local todo="$1:$2" seen=" " pair enablers found="" e
+    while :; do
+        todo="${todo#"${todo%%[! ]*}"}"
+        [ -n "$todo" ] || break
+        pair="${todo%% *}"
+        todo="${todo#"$pair"}"
+        case "$seen" in *" $pair "*) continue ;; esac
+        seen="$seen$pair "
+        enablers="$(direct_enablers "${pair%%:*}" "${pair#*:}")"
+        [ -n "$enablers" ] || return 1
+        for e in $enablers; do
+            case "$e" in
+                *:*)
+                    if is_updater_only "${e%%:*}"; then
+                        found="$found ${e%%:*}"
+                    else
+                        todo="$todo $e"
+                    fi
+                    ;;
+                *)
+                    is_updater_only "$e" || return 1
+                    found="$found $e"
+                    ;;
+            esac
+        done
+    done
+    echo "$found" | tr ' ' '\n' | sed '/^$/d' | sort -u | paste -s -d ' ' -
+}
+
+METADATA=""
+# True when crate $1 depends on $2 only as an optional dependency, and every
+# feature of $1 that pulls it in and is switched on is switched on only by
+# the updater's packages.
+pulled_in_by_updater() {
+    local dependent="$1" dep="$2" pulls on f
+    [ -n "$UPDATER_ONLY" ] || return 1
+    if [ -z "$METADATA" ]; then
+        METADATA="$(cargo metadata --locked --offline --format-version 1 2>/dev/null)" || return 1
+    fi
+    pulls="$(echo "$METADATA" | jq -r --arg d "$dependent" --arg p "$dep" '
+        .packages[] | select(.name == $d)
+        | if any(.dependencies[]; .name == $p and (.optional | not) and .kind != "dev")
+          then "REQUIRED"
+          else .features | to_entries[]
+            | select(any(.value[]; . == $p or . == "dep:" + $p
+                or startswith($p + "/") or startswith($p + "?/")))
+            | .key
+          end' | sort -u)"
+    [ -n "$pulls" ] || return 1
+    echo "$pulls" | grep -q -x REQUIRED && return 1
+    on="$(echo "$ALL" | awk -F'|' -v n="$dependent" '$1 == n { print $2 }' | tr ',' '\n')"
+    for f in $pulls; do
+        echo "$on" | grep -q -x -F "$f" || continue
+        updater_enabled "$dependent" "$f" >/dev/null || return 1
+    done
+}
+
+# Prints the packages that depend on crate $1 directly.
+dependents() {
+    cargo tree --locked --offline -e normal,build --workspace -i "$1" \
+        --prefix depth --depth 1 2>/dev/null \
+        | awk '/^1/ { sub(/^1/, ""); split($0, w, " "); print w[1] }' | sort -u
+}
+
+echo "1. Network-capable crates outside $NETWORK_CRATE_NAMES${UPDATER_ONLY:+ and $UPDATER_PLUGIN}"
 # Everything the other workspace members reach without passing through one of
-# the allowed crates. Features are the ones Cargo unifies for the whole
-# selection, so a `net` feature switched on anywhere shows up here. A third
+# the allowed crates or the updater plugin. Features are the ones Cargo
+# unifies for the whole selection, so a `net` feature switched on anywhere
+# shows up here; one the updater's HTTP client switches on, and nothing else
+# does, is accepted, as is a crate pulled in only by such a feature. A third
 # workspace crate that depends on ureq, or on any other crate on the
 # denylist, fails here.
 OUTSIDE="$(tree --workspace "${EXCLUDE_ARGS[@]}" ${PRUNE_ARGS[@]+"${PRUNE_ARGS[@]}"} | denied)"
+OUTSIDE_OK=1
 if [ -n "$OUTSIDE" ]; then
     while IFS= read -r hit; do
-        fail "$hit is reachable without going through $NETWORK_CRATE_NAMES"
         name="${hit%% *}"
+        case "$hit" in
+            *" (feature "*)
+                feature="${hit##* (feature }"
+                feature="${feature%)}"
+                if [ -n "$UPDATER_ONLY" ] && by="$(updater_enabled "$name" "$feature")"; then
+                    pass "$name feature $feature: switched on only by $UPDATER_PLUGIN's HTTP client ($by)"
+                    continue
+                fi
+                ;;
+            *)
+                accepted=1
+                for d in $(dependents "$name"); do
+                    is_updater_only "$d" && continue
+                    pulled_in_by_updater "$d" "$name" && continue
+                    accepted=0
+                done
+                if [ -n "$UPDATER_ONLY" ] && [ "$accepted" -eq 1 ]; then
+                    pass "$name: pulled in only by $UPDATER_PLUGIN's HTTP client"
+                    continue
+                fi
+                ;;
+        esac
+        OUTSIDE_OK=0
+        fail "$hit is reachable without going through $NETWORK_CRATE_NAMES${UPDATER_ONLY:+ or $UPDATER_PLUGIN}"
         echo "        who depends on it:"
         cargo tree --locked --offline -e normal,build --workspace \
             "${ALL_PRUNE_ARGS[@]}" -i "$name" --depth 3 2>&1 | sed 's/^/          /' || true
     done <<EOF
 $OUTSIDE
 EOF
-else
-    pass "none"
+fi
+if [ "$OUTSIDE_OK" -eq 1 ]; then
+    pass "none${UPDATER_ONLY:+ besides the above}"
 fi
 
 echo "2. Network-capable crates inside $NETWORK_CRATE_NAMES but not behind $HTTP_CLIENT"
@@ -243,7 +385,7 @@ if [ "$INSIDE_OK" -eq 1 ]; then
     pass "none"
 fi
 
-echo "   Network-capable crates in the whole tree (all behind $NETWORK_CRATE_NAMES -> $HTTP_CLIENT if 1 and 2 pass):"
+echo "   Network-capable crates in the whole tree (behind $NETWORK_CRATE_NAMES -> $HTTP_CLIENT${UPDATER_ONLY:+ or $UPDATER_PLUGIN} if 1 and 2 pass):"
 FOUND="$(echo "$ALL" | denied)"
 if [ -n "$FOUND" ]; then
     echo "$ALL" | awk -F'|' 'NR == FNR { want[$1] = 1; next } ($1 in want) { print "        " $1 " [" $2 "]" }' \
@@ -252,8 +394,9 @@ else
     echo "        (none)"
 fi
 
-echo "3. Updater, analytics and crash-reporting plugins"
-RUST_PLUGINS="$(echo "$ALL" | cut -d'|' -f1 | grep -E -i "$DENY_PLUGIN_RE" || true)"
+echo "3. Updater, analytics and crash-reporting plugins (except $UPDATER_PLUGIN)"
+RUST_PLUGINS="$(echo "$ALL" | cut -d'|' -f1 | grep -E -i "$DENY_PLUGIN_RE" \
+    | grep -v -x -F "$UPDATER_PLUGIN" || true)"
 if [ -n "$RUST_PLUGINS" ]; then
     for p in $RUST_PLUGINS; do fail "crate $p is in the dependency tree"; done
 else
@@ -294,7 +437,17 @@ def remote:
    then (.app.security.devCsp | tokens | map(select(remote and (startswith("http://localhost") | not))) | unique | .[]
          | "devCsp allows a remote source: \(.)")
    else empty end),
-  (if (.plugins // {}) | has("updater") then "plugins.updater is configured" else empty end),
+  ((.plugins // {}) | keys[] | select(. != "updater") | "plugins.\(.) is configured"),
+  (if (.plugins // {}) | has("updater") then
+     (.plugins.updater) as $u
+     | (if (($u.pubkey // "") | length) == 0 then "plugins.updater has no pubkey" else empty end),
+       (if ($u.requireSignedVersion // false) != true
+        then "plugins.updater.requireSignedVersion is not true" else empty end),
+       (if (($u.endpoints // []) | length) > 0
+        then "plugins.updater names endpoints; the version must come from Mneme'"'"'s own check" else empty end),
+       ($u | to_entries[] | select((.key | test("^dangerous|^allow-?downgrades$"; "i")) and .value == true)
+        | "plugins.updater.\(.key) is on")
+   else empty end),
   (if (.bundle.createUpdaterArtifacts // false) != false then "bundle.createUpdaterArtifacts is on" else empty end),
   (if (.build.frontendDist // "" | tostring | test("^https?:"; "i")) then "build.frontendDist is a remote URL" else empty end),
   ((.app.windows // [])[] | select((.url // "") | test("^(https?|wss?):"; "i")) | "window \(.label // "?") loads a remote URL: \(.url)")

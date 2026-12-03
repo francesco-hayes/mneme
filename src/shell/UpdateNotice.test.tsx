@@ -64,11 +64,17 @@ test("a failed answer says why and keeps the question", async () => {
   expect(inNotice("Turn on")).toBeEnabled();
 });
 
-test("a newer version found at launch is offered, and Download opens its page", async () => {
+test("a release from before in-app installs is offered with Download, which opens its page", async () => {
   await renderWith({
     settings: { updateChecks: true },
-    updates: { latest: MOCK_NEWER_VERSION, checked: true },
+    updates: {
+      latest: { ...MOCK_NEWER_VERSION, installable: false },
+      checked: true,
+    },
   });
+  expect(
+    within(notice()!).queryByRole("button", { name: "Install" }),
+  ).toBeNull();
   expect(notice()).toHaveTextContent(
     "Mneme 0.3.0 is available. You have 0.2.0.",
   );
@@ -153,4 +159,108 @@ test("first run shows neither the question nor a version", async () => {
     { name: "first-run" },
   );
   expect(notice()).toBeNull();
+});
+
+// ---- Installing from inside the app (issue 047) ----
+
+const available: MockOptions = {
+  settings: { updateChecks: true },
+  updates: { latest: MOCK_NEWER_VERSION, checked: true, downloadMs: 1000 },
+};
+
+test("Install downloads with progress, then Restart now restarts", async () => {
+  await renderWith(available);
+  expect(notice()).toHaveTextContent(
+    "Mneme 0.3.0 is available. You have 0.2.0.",
+  );
+  expect(
+    within(notice()!).queryByRole("button", { name: "Download" }),
+  ).toBeNull();
+
+  await click(inNotice("Install"));
+  expect(notice()).toHaveTextContent("Downloading Mneme 0.3.0…");
+  await advance(400);
+  expect(notice()).toHaveTextContent(/Downloading Mneme 0\.3\.0… \d+%/);
+  expect(
+    within(notice()!).queryByRole("button", { name: "Install" }),
+  ).toBeNull();
+
+  await advance(1000);
+  expect(notice()).toHaveTextContent(
+    "Mneme 0.3.0 is ready. Mneme will close and open again.",
+  );
+  expect(mockApi.mock.restartsToUpdate).toBe(0);
+  await click(inNotice("Restart now"));
+  expect(mockApi.mock.restartsToUpdate).toBe(1);
+});
+
+test("Restart now waits while a meeting records", async () => {
+  await renderWith(available);
+  await click(inNotice("Install"));
+  await advance(1500);
+  await act(async () => {
+    await mockApi.startMeeting();
+  });
+  await advance();
+  expect(notice()).toHaveTextContent(
+    "Mneme 0.3.0 is ready. Restart once the recording has stopped.",
+  );
+  expect(inNotice("Restart now")).toBeDisabled();
+
+  act(() => {
+    void mockApi.stopMeeting();
+  });
+  await advance(2000);
+  expect(inNotice("Restart now")).toBeEnabled();
+  await click(inNotice("Restart now"));
+  expect(mockApi.mock.restartsToUpdate).toBe(1);
+});
+
+test("a failed download says why, and offers the page and another try", async () => {
+  await renderWith(available);
+  mockApi.mock.failNextUpdateDownload(
+    "Could not reach GitHub. Check the connection and try again.",
+  );
+  await click(inNotice("Install"));
+  await advance(1500);
+  expect(notice()).toHaveTextContent(
+    "Mneme 0.3.0 could not be installed: Could not reach GitHub. Check the connection and try again.",
+  );
+
+  await click(inNotice("Download"));
+  expect(mockApi.mock.updatePagesOpened).toEqual(["0.3.0"]);
+  await click(inNotice("Try again"));
+  await advance(1500);
+  expect(inNotice("Restart now")).toBeEnabled();
+});
+
+test("a failed install says why and keeps the app as it was", async () => {
+  await renderWith(available);
+  await click(inNotice("Install"));
+  await advance(1500);
+  mockApi.mock.failNextUpdateInstall(
+    "The update could not be installed: the disk is full.",
+  );
+  await click(inNotice("Restart now"));
+  expect(mockApi.mock.restartsToUpdate).toBe(0);
+  expect(notice()).toHaveTextContent(
+    "Mneme 0.3.0 could not be installed: The update could not be installed: the disk is full.",
+  );
+  expect(inNotice("Try again")).toBeEnabled();
+});
+
+test("a copy that cannot replace itself gets Download instead of Install", async () => {
+  await renderWith({
+    ...available,
+    updates: {
+      ...available.updates,
+      installBlocked:
+        "Mneme can't replace itself where it is now. Move it to your Applications folder to update it from here.",
+    },
+  });
+  expect(
+    within(notice()!).queryByRole("button", { name: "Install" }),
+  ).toBeNull();
+  await click(inNotice("Download"));
+  expect(mockApi.mock.updatePagesOpened).toEqual(["0.3.0"]);
 });

@@ -388,9 +388,7 @@ impl AppCore {
     }
 
     fn begin_enhance(&self, id: &MeetingId, replace_edited: bool) -> Result<()> {
-        if self.quitting.load(Ordering::SeqCst) {
-            return Err(QUITTING.to_owned());
-        }
+        self.refuse_new_work()?;
         if !matches!(*self.recording(), Recording::Idle) {
             return Err(NOT_WHILE_RECORDING.to_owned());
         }
@@ -452,9 +450,7 @@ impl AppCore {
         // Registered under the recording lock, so a start either comes
         // before (and this is refused) or after (and cancels it).
         let recording = self.recording();
-        if self.quitting.load(Ordering::SeqCst) {
-            return Err(QUITTING.to_owned());
-        }
+        self.refuse_new_work()?;
         if !matches!(*recording, Recording::Idle) {
             return Err(NOT_WHILE_RECORDING.to_owned());
         }

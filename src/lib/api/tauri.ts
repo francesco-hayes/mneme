@@ -139,4 +139,7 @@ export const tauriApi: Api = {
   checkForUpdates: () => call<UpdateStatus>("check_for_updates"),
   onUpdateStatus: (cb) => subscribe<UpdateStatus>(UPDATE_STATUS_EVENT, cb),
   openUpdatePage: (version) => call<void>("open_update_page", { version }),
+  // Installing from inside the app (issue 047).
+  installUpdate: (version) => call<void>("install_update", { version }),
+  restartToUpdate: () => call<void>("restart_to_update"),
 };

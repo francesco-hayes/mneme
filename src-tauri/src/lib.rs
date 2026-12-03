@@ -19,6 +19,7 @@ mod host;
 pub mod permissions;
 mod shortcut;
 mod tray;
+mod updater;
 
 use commands::AppState;
 
@@ -83,6 +84,9 @@ fn launch(handle: &AppHandle) -> AppState {
 /// Builds and runs the Tauri app. Blocks until the app exits.
 pub fn run() {
     let app = tauri::Builder::default()
+        // Installs a new version when the user presses Install (issue 047).
+        // Used from Rust only; the webview has no updater permission.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let state = launch(app.handle());
             match &state.core {
@@ -155,6 +159,8 @@ pub fn run() {
             commands::get_update_status,
             commands::check_for_updates,
             commands::open_update_page,
+            commands::install_update,
+            commands::restart_to_update,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Mneme");
@@ -313,9 +319,15 @@ mod tests {
     }
 
     #[test]
-    fn no_updater_and_no_plugins() {
+    /// The updater is the one plugin configured (issue 047). Its archive is
+    /// made by the release workflow after notarization, not by the build.
+    fn only_the_updater_is_configured() {
         let config = config();
-        assert!(config.get("plugins").is_none());
+        let plugins: Vec<&String> = config["plugins"].as_object().unwrap().keys().collect();
+        assert_eq!(plugins, ["updater"]);
         assert!(config["bundle"].get("createUpdaterArtifacts").is_none());
+        let release: Value =
+            serde_json::from_str(include_str!("../tauri.release.conf.json")).unwrap();
+        assert_eq!(release["bundle"]["createUpdaterArtifacts"], false);
     }
 }

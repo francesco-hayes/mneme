@@ -346,6 +346,26 @@ impl Host for TestHost {
         Ok(())
     }
 
+    fn app_bundle(&self) -> Option<PathBuf> {
+        self.updates.bundle.lock().unwrap().clone()
+    }
+
+    fn download_update(
+        &self,
+        version: &str,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<()> {
+        self.updates.download(version, progress)
+    }
+
+    fn install_update(&self, version: &str) -> Result<()> {
+        self.updates.install(version)
+    }
+
+    fn restart(&self) {
+        *self.updates.restarts.lock().unwrap() += 1;
+    }
+
     fn app_version(&self) -> String {
         updates::RUNNING.to_owned()
     }

@@ -65,6 +65,7 @@ import type {
   Settings,
   TranscriptLine,
   UpdateInfo,
+  UpdateInstall,
   UpdateStatus,
 } from "./types";
 
@@ -172,25 +173,34 @@ export interface MockOptions {
   /**
    * Updates (issue 046): the version running (default `MOCK_APP_VERSION`),
    * what a check finds (`latest`, default none: up to date), and whether a
-   * check already ran at launch (`checked`, default false).
+   * check already ran at launch (`checked`, default false). Issue 047:
+   * why this copy cannot update itself (`installBlocked`, default none), and
+   * how long Install's download takes (`downloadMs`, default 2000, in five
+   * steps).
    */
   updates?: {
     currentVersion?: string;
     latest?: UpdateInfo | null;
     checked?: boolean;
+    installBlocked?: string | null;
+    downloadMs?: number;
   };
 }
 
 /** The version the mock says is running. */
 export const MOCK_APP_VERSION = "0.2.0";
 
-/** A newer version for the update scenarios. Made up. */
+/** A newer version for the update scenarios, installable from inside the app. Made up. */
 export const MOCK_NEWER_VERSION: UpdateInfo = {
   version: "0.3.0",
   prerelease: false,
   publishedAt: "2026-12-01T10:00:00Z",
   skipped: false,
+  installable: true,
 };
+
+/** The size of the mock's update download. */
+export const MOCK_UPDATE_BYTES = 48_000_000;
 
 /** Test and dev controls. None of this exists on the real API. */
 export interface MockControls {
@@ -245,6 +255,12 @@ export interface MockControls {
   runUpdateCheck(): void;
   /** Versions passed to `openUpdatePage` since the last reset, oldest first. */
   readonly updatePagesOpened: readonly string[];
+  /** Makes the next Install download fail halfway with `message`. */
+  failNextUpdateDownload(message?: string): void;
+  /** Makes the next Restart now fail with `message`, as a swap that could not be made. */
+  failNextUpdateInstall(message?: string): void;
+  /** How many times Restart now installed and restarted since the last reset. */
+  readonly restartsToUpdate: number;
 }
 
 export interface MockApi extends Api {
@@ -284,6 +300,14 @@ export const mockScenarios = {
   "update-available": {
     settings: { updateChecks: true },
     updates: { latest: MOCK_NEWER_VERSION, checked: true },
+  },
+  /** A newer version from before issue 047: downloaded from its page only. */
+  "update-page-only": {
+    settings: { updateChecks: true },
+    updates: {
+      latest: { ...MOCK_NEWER_VERSION, installable: false },
+      checked: true,
+    },
   },
 } satisfies Record<string, MockOptions>;
 
@@ -452,6 +476,13 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
   let latestUpdate: UpdateInfo | null;
   let updateChecked: boolean;
   let updatePagesOpened: string[];
+  let updateInstall: UpdateInstall | null;
+  let installBlocked: string | null;
+  let updateDownloadMs: number;
+  let updateTimer: ReturnType<typeof setTimeout> | null = null;
+  let nextUpdateDownloadFailure: string | null;
+  let nextUpdateInstallFailure: string | null;
+  let restartsToUpdate: number;
   let microphones: Microphone[];
   let meetingCounter: number;
   let notesInstalled: Set<string>;
@@ -507,6 +538,8 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
   }
 
   function stopTimers() {
+    if (updateTimer !== null) clearTimeout(updateTimer);
+    updateTimer = null;
     if (tickTimer !== null) clearInterval(tickTimer);
     if (stopTimer !== null) clearTimeout(stopTimer);
     tickTimer = null;
@@ -573,6 +606,12 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     latestUpdate = options.updates?.latest ?? null;
     updateChecked = options.updates?.checked ?? false;
     updatePagesOpened = [];
+    updateInstall = null;
+    installBlocked = options.updates?.installBlocked ?? null;
+    updateDownloadMs = options.updates?.downloadMs ?? 2000;
+    nextUpdateDownloadFailure = null;
+    nextUpdateInstallFailure = null;
+    restartsToUpdate = 0;
     enhanceSteps = Math.max(1, options.enhance?.steps ?? 20);
     enhanceStepMs = options.enhance?.stepMs ?? 200;
     notesModelTooLarge = options.notesModelTooLarge ?? false;
@@ -629,7 +668,52 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
               skipped: settings.skippedVersion === latestUpdate.version,
             }
           : null,
+      install: updateInstall === null ? null : { ...updateInstall },
+      installBlocked,
     };
+  }
+
+  /** Install's download: five steps, then ready, or failed halfway. */
+  function downloadUpdateStep(version: string, step: number) {
+    const steps = 5;
+    const failure = nextUpdateDownloadFailure;
+    if (failure !== null && step === 3) {
+      nextUpdateDownloadFailure = null;
+      updateInstall = {
+        version,
+        state: "failed",
+        receivedBytes: 0,
+        totalBytes: null,
+        error: failure,
+      };
+      updateTimer = null;
+      emitUpdateStatus();
+      return;
+    }
+    if (step >= steps) {
+      updateInstall = {
+        version,
+        state: "ready",
+        receivedBytes: 0,
+        totalBytes: null,
+        error: null,
+      };
+      updateTimer = null;
+      emitUpdateStatus();
+      return;
+    }
+    updateInstall = {
+      version,
+      state: "downloading",
+      receivedBytes: Math.round((MOCK_UPDATE_BYTES * step) / steps),
+      totalBytes: step === 0 ? null : MOCK_UPDATE_BYTES,
+      error: null,
+    };
+    emitUpdateStatus();
+    updateTimer = setTimeout(
+      () => downloadUpdateStep(version, step + 1),
+      updateDownloadMs / steps,
+    );
   }
 
   function emitUpdateStatus() {
@@ -1633,6 +1717,55 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
         }
         updatePagesOpened.push(version);
       }),
+
+    // Installing from inside the app (issue 047), with the backend's refusals.
+    installUpdate: (version) =>
+      call("installUpdate", () => {
+        const offered = updateStatus().update;
+        if (offered === null || offered.version !== version.trim()) {
+          throw new Error(
+            "That version is not the one on offer. Check for updates again.",
+          );
+        }
+        if (!offered.installable) {
+          throw new Error(
+            "That version can't be installed from inside Mneme. Download it from its page.",
+          );
+        }
+        if (installBlocked !== null) throw new Error(installBlocked);
+        if (
+          updateInstall !== null &&
+          updateInstall.version === offered.version &&
+          updateInstall.state !== "failed"
+        ) {
+          return;
+        }
+        downloadUpdateStep(offered.version, 0);
+      }),
+    restartToUpdate: () =>
+      call("restartToUpdate", () => {
+        if (updateInstall?.state !== "ready") {
+          throw new Error("No new version has been downloaded yet.");
+        }
+        if (recording.status !== "idle" || recording.starting) {
+          throw new Error(
+            "Stop the recording first. Mneme restarts once the meeting is saved.",
+          );
+        }
+        if (run !== null) {
+          throw new Error(
+            "Mneme is enhancing notes. Restart once that is done, or cancel it first.",
+          );
+        }
+        const failure = nextUpdateInstallFailure;
+        if (failure !== null) {
+          nextUpdateInstallFailure = null;
+          updateInstall = { ...updateInstall, state: "failed", error: failure };
+          emitUpdateStatus();
+          throw new Error(failure);
+        }
+        restartsToUpdate += 1;
+      }),
   };
 
   const mock: MockControls = {
@@ -1736,6 +1869,19 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     },
     get updatePagesOpened() {
       return [...updatePagesOpened];
+    },
+    failNextUpdateDownload(
+      message = "Could not reach GitHub. Check the connection and try again.",
+    ) {
+      nextUpdateDownloadFailure = message;
+    },
+    failNextUpdateInstall(
+      message = "The update could not be installed: the disk is full.",
+    ) {
+      nextUpdateInstallFailure = message;
+    },
+    get restartsToUpdate() {
+      return restartsToUpdate;
     },
   };
 

@@ -7,9 +7,11 @@
 //! (`Mneme/<version>`). HTTPS only, no redirects, no proxy from the
 //! environment, and a cap on how much is read.
 //!
-//! Mneme only tells: nothing here downloads or installs a new version.
-//! [`release_page`] gives the page to open in the browser, built from a
-//! constant and a checked version, never from a URL in GitHub's answer.
+//! Nothing here downloads or installs a new version. [`release_page`] gives
+//! the page to open in the browser, and [`update_manifest`] the release's
+//! `latest.json`, which the app's updater reads when the user presses Install
+//! (issue 047). Both are built from a constant and a checked version, never
+//! from a URL in GitHub's answer.
 
 use std::fmt;
 use std::time::Duration;
@@ -28,6 +30,12 @@ const RELEASES_URL: &str =
     "https://api.github.com/repos/francesco-hayes/mneme/releases?per_page=30";
 /// The release page of a version is this plus the version.
 const RELEASE_PAGE: &str = "https://github.com/francesco-hayes/mneme/releases/tag/v";
+/// A release's files are here, under `v<version>/`.
+const RELEASE_FILES: &str = "https://github.com/francesco-hayes/mneme/releases/download/v";
+/// The file on a release that lets the app install it (issue 047): the
+/// version, the signed update archive's URL and its signature, as Tauri's
+/// updater reads them. Releases made before 047 do not have it.
+pub const UPDATE_MANIFEST: &str = "latest.json";
 
 /// Resolve and connect, each.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -46,6 +54,8 @@ pub struct Release {
     pub prerelease: bool,
     /// When it was published, as GitHub gives it (RFC 3339), or empty.
     pub published_at: String,
+    /// It has an [`UPDATE_MANIFEST`], so the app can install it itself.
+    pub installable: bool,
 }
 
 impl Release {
@@ -168,7 +178,8 @@ struct GitHubAsset {
 
 /// The releases in GitHub's answer that can be offered: published (not
 /// drafts), tagged `v` plus a semantic version, with a `.dmg` or `.zip` to
-/// download. In GitHub's order.
+/// download. In GitHub's order. Each is `installable` when it has an
+/// [`UPDATE_MANIFEST`].
 pub fn parse_releases(json: &[u8]) -> Result<Vec<Release>, CheckError> {
     let list: Vec<GitHubRelease> = serde_json::from_slice(json)
         .map_err(|error| CheckError::Invalid(format!("it is not a list of releases ({error})")))?;
@@ -183,10 +194,15 @@ pub fn parse_releases(json: &[u8]) -> Result<Vec<Release>, CheckError> {
         })
         .filter_map(|release| {
             let version = Version::parse(release.tag_name.strip_prefix('v')?).ok()?;
+            let installable = release
+                .assets
+                .iter()
+                .any(|asset| asset.name == UPDATE_MANIFEST);
             Some(Release {
                 version,
                 prerelease: release.prerelease,
                 published_at: release.published_at.unwrap_or_default(),
+                installable,
             })
         })
         .collect())
@@ -214,4 +230,18 @@ pub fn newest<'a>(
 pub fn release_page(version: &str) -> Option<String> {
     let version = Version::parse(version.trim()).ok()?;
     Some(format!("{RELEASE_PAGE}{version}"))
+}
+
+/// Where the files of `version`'s release are, ending in `/`, or `None`
+/// when `version` is not a semantic version. The update archive the app
+/// downloads must be under it.
+pub fn release_files(version: &str) -> Option<String> {
+    let version = Version::parse(version.trim()).ok()?;
+    Some(format!("{RELEASE_FILES}{version}/"))
+}
+
+/// The [`UPDATE_MANIFEST`] of `version`'s release, or `None` when `version`
+/// is not a semantic version.
+pub fn update_manifest(version: &str) -> Option<String> {
+    Some(format!("{}{UPDATE_MANIFEST}", release_files(version)?))
 }

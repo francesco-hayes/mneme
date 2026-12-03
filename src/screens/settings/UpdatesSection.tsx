@@ -8,7 +8,8 @@ import {
 } from "../../components";
 import type { Settings, UpdateStatus } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
-import { useUpdates } from "../../state/updates";
+import { useRecording } from "../../state/recording";
+import { downloadingText, installStep, useUpdates } from "../../state/updates";
 import { useSettingSaver } from "./useSettingSaver";
 import styles from "./UpdatesSection.module.css";
 
@@ -26,32 +27,57 @@ function checkResult(status: UpdateStatus | null): string {
 
 /**
  * Updates (issue 046): whether Mneme asks GitHub once a day for a new version,
- * whether betas count, and Check now. Mneme only tells: Download opens the
- * release page in the browser.
+ * whether betas count, and Check now. Install downloads the version, checks
+ * its signature and offers Restart now (issue 047); Download opens the release
+ * page in the browser where Install is not possible.
  */
 export function UpdatesSection({ settings }: { settings: Settings }) {
   const updates = useUpdates();
+  const recording = useRecording();
   const automatic = useSettingSaver("updateChecks", settings.updateChecks);
   const betas = useSettingSaver("updateBetas", settings.updateBetas);
-  const [openError, setOpenError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const automaticLabel = useId();
   const betasLabel = useId();
   const { status } = updates;
   const update = status?.checked === true ? status.update : null;
 
-  const download = async (version: string) => {
-    setOpenError(null);
+  const act = async (run: () => Promise<unknown>) => {
+    setBusy(true);
+    setActionError(null);
     try {
-      await updates.openPage(version);
+      await run();
     } catch (failure) {
-      setOpenError(errorMessage(failure));
+      setActionError(errorMessage(failure));
+    } finally {
+      setBusy(false);
     }
   };
+  const step = update === null ? null : installStep(status, update);
+  const recordingBusy =
+    recording.state.status !== "idle" || recording.state.starting;
+
+  let progress: string | null = null;
+  if (update !== null && step !== null) {
+    if (step.kind === "downloading") {
+      progress = downloadingText(update.version, step.percent);
+    } else if (step.kind === "ready") {
+      progress = recordingBusy
+        ? "Downloaded. Restart once the recording has stopped."
+        : "Downloaded. Restart now installs it: Mneme closes and opens again.";
+    } else if (step.kind === "failed") {
+      progress = `It could not be installed: ${step.error}`;
+    } else if (step.kind === "page" && status?.installBlocked) {
+      progress = status.installBlocked;
+    }
+  }
+  const shownError = updates.checkError ?? actionError;
 
   return (
     <Section
       title="Updates"
-      description="Mneme tells you about a new version and never installs one itself. You download it from GitHub, as you did this one."
+      description="Mneme tells you when a new version is out. Install downloads it from GitHub, checks it was signed by Mneme, and installs it when you restart."
     >
       <Group>
         <GroupRow
@@ -102,24 +128,55 @@ export function UpdatesSection({ settings }: { settings: Settings }) {
               ? "Mneme"
               : `You have Mneme ${status.currentVersion}`
           }
-          description={<span aria-live="polite">{checkResult(status)}</span>}
+          description={
+            <span aria-live="polite">
+              {checkResult(status)}
+              {progress !== null && ` ${progress}`}
+            </span>
+          }
           below={
-            (updates.checkError !== null || openError !== null) && (
-              <InlineError
-                className={styles.message}
-                message={updates.checkError ?? openError ?? ""}
-              />
+            shownError !== null && (
+              <InlineError className={styles.message} message={shownError} />
             )
           }
         >
           <span className={styles.actions}>
-            {update !== null && (
+            {update !== null &&
+              (step?.kind === "page" || step?.kind === "failed") && (
+                <Button
+                  variant={step.kind === "page" ? "primary" : undefined}
+                  size="small"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() => updates.openPage(update.version))
+                  }
+                >
+                  Download {update.version}
+                </Button>
+              )}
+            {update !== null &&
+              (step?.kind === "install" || step?.kind === "failed") && (
+                <Button
+                  variant="primary"
+                  size="small"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() => updates.install(update.version))
+                  }
+                >
+                  {step.kind === "failed"
+                    ? "Try again"
+                    : `Install ${update.version}`}
+                </Button>
+              )}
+            {step?.kind === "ready" && (
               <Button
                 variant="primary"
                 size="small"
-                onClick={() => void download(update.version)}
+                disabled={busy || recordingBusy}
+                onClick={() => void act(() => updates.restart())}
               >
-                Download {update.version}
+                Restart now
               </Button>
             )}
             <Button

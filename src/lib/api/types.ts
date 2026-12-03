@@ -6,6 +6,9 @@
 // by issue 043, which also added `EnhancedNotes` and `getModelFile`.
 // Issue 046 added the update settings, `UpdateInfo`, `UpdateStatus` and the
 // four update methods at the end of `Api`.
+// Issue 047 added `installable` to `UpdateInfo`, `UpdateInstall`, `install`
+// and `installBlocked` to `UpdateStatus`, and `installUpdate` and
+// `restartToUpdate` at the end of `Api`.
 // The appearance-setting branch added `meetingsRoot` to `Settings` (the
 // backend always sent it) and `chooseMeetingsFolder`.
 
@@ -33,8 +36,9 @@ export interface EnhanceState { meetingId: string; status: EnhanceStatus; elapse
 export interface EnhancedNotes { text: string; source: NotesSource['kind']; model: string; ranOn: string; generatedAt: string; edited: boolean }
 export interface NotesModelInfo extends ModelInfo { tier: 'small' | 'standard' | 'large'; license: string; recommended: boolean; tooLarge: boolean }
 export interface ModelFileInfo { path: string; name: string; sizeBytes: number; contextTokens: number; tooLarge: boolean }
-export interface UpdateInfo { version: string; prerelease: boolean; publishedAt: string; skipped: boolean }
-export interface UpdateStatus { currentVersion: string; checked: boolean; automaticChecks: boolean | null; update: UpdateInfo | null }
+export interface UpdateInfo { version: string; prerelease: boolean; publishedAt: string; skipped: boolean; installable: boolean }
+export interface UpdateInstall { version: string; state: 'downloading' | 'ready' | 'failed'; receivedBytes: number; totalBytes: number | null; error: string | null }
+export interface UpdateStatus { currentVersion: string; checked: boolean; automaticChecks: boolean | null; update: UpdateInfo | null; install: UpdateInstall | null; installBlocked: string | null }
 
 export interface Api {
   listMeetings(): Promise<MeetingSummary[]>;
@@ -82,4 +86,6 @@ export interface Api {
   checkForUpdates(): Promise<UpdateStatus>; // asks GitHub now, whatever updateChecks says
   onUpdateStatus(cb: (s: UpdateStatus) => void): () => void; // after every check, and when updateChecks, updateBetas or skippedVersion change
   openUpdatePage(version: string): Promise<void>; // the release page, in the browser
+  installUpdate(version: string): Promise<void>; // starts downloading the version on offer; progress in onUpdateStatus
+  restartToUpdate(): Promise<void>; // installs the downloaded version and restarts; refused while recording or enhancing
 }

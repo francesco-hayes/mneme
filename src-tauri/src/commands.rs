@@ -323,3 +323,15 @@ pub async fn check_for_updates(state: State<'_, AppState>) -> CommandResult<dto:
 pub async fn open_update_page(state: State<'_, AppState>, version: String) -> CommandResult<()> {
     run(state, move |core| core.open_update_page(&version)).await
 }
+
+// ---- Installing an update from inside the app (issue 047) ----
+
+#[tauri::command]
+pub async fn install_update(state: State<'_, AppState>, version: String) -> CommandResult<()> {
+    run(state, move |core| core.install_update(&version)).await
+}
+
+#[tauri::command]
+pub async fn restart_to_update(state: State<'_, AppState>) -> CommandResult<()> {
+    run(state, |core| core.restart_to_update()).await
+}
