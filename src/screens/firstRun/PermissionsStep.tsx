@@ -120,8 +120,9 @@ export function PermissionsStep({ model, onFinish }: PermissionsStepProps) {
           <InlineError className={styles.message} message={requestError} />
         )}
         <p className={styles.advice}>
-          Use headphones: without them the microphone also hears the other side
-          of the call.
+          Headphones give the cleanest transcript. On speakers, Mneme removes
+          the other side from your microphone, but words you say while they talk
+          can be missed.
         </p>
         <div className={styles.footer}>
           <p className={styles.footerNote}>

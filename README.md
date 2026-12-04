@@ -66,7 +66,7 @@ Audio is held in memory only long enough to transcribe it and is never saved. Th
 Each release includes `SHA256SUMS.txt` with the checksum of every file, and a `.zip` of the app if you prefer it to the disk image.
 
 > [!TIP]
-> Wear headphones on calls. Mneme doesn't cancel echo yet, so without them the other side's voice can also show up in your **Me** lines.
+> Headphones give the cleanest transcript. On speakers, Mneme removes the other side's voice from your microphone so it stays out of your **Me** lines, but words you say while they're talking can be missed.
 
 ## Your data
 

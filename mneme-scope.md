@@ -118,7 +118,7 @@ The first three can change the design, so they get settled in steps 1 and 2. The
 | Risk | Why it matters | Next step |
 | --- | --- | --- |
 | System audio API | ScreenCaptureKit needs Screen Recording permission and macOS 15 asks for it again over time. Core Audio taps ask for audio only but need macOS 14.2 or later. | Pick one in step 1, along with the minimum macOS version. |
-| Speaker bleed | Without headphones the mic hears the other side, so lines repeat and Them gets labeled Me. | Settled 2026-11-24: v1 recommends headphones; no echo cancellation. |
+| Speaker bleed | Without headphones the mic hears the other side, so lines repeat and Them gets labeled Me. | Settled 2026-12-04: echo cancellation with the system audio as the reference (issue 048). Headphones still give the cleanest transcript. |
 | Whisper is not a streaming model | It needs chunks cut at silence, and it can invent text on silent audio. | Test chunking in step 2 and drop silent chunks. |
 | Slow models fall behind | A large model on an older Mac can run slower than real time, so the transcript is not ready at stop. | Measure in step 2 and set a target per model. |
 | Two channels finish out of order | Appended lines in transcript.md can land out of time order. | Sort the file by timestamp at stop. |
@@ -136,6 +136,7 @@ Newest first. Add a row whenever something is settled.
 
 | Date | Decision | Rationale |
 | --- | --- | --- |
+| 2026-12-04 | The mic is echo-cancelled before transcription: WebRTC's AEC3 through `sonora` (pure Rust), with the system audio tap as the reference and a gentler suppressor than its call default. Replaces "recommend headphones, no echo cancellation" | Bleed was real (a third of one real meeting's lines repeated, issue 037), and Mneme already records the exact reference a canceller needs. On real speakers: 33 dB of echo removed with nothing left for Whisper to invent words from; while talking over the other side, 19% of the user's words wrong against 66% raw, where the raw mic also labels the other side's words as Me; no change with no echo. The call-tuned default kept fewer of the user's words (41% wrong); gentler still let echo become invented phrases. See issue 048. |
 | 2026-11-25 | The small-tier notes model is Qwen3.5 4B (Q4_K_M, 3.03 GB, Apache-2.0) | Against Ministral 3 3B, Granite 4.2 3B and Gemma 4 E4B on four real meetings, it was the most accurate on clean recordings, kept the speakers straight, and used 4.85 GB at peak against Gemma's 7.8 GB. It fails on heavy speaker bleed, which issue 040 guards against. See issue 037. |
 | 2026-11-25 | Mneme's list of notes models starts with one small-tier model (3–4B); the standard and large tiers come in a later feature | Gets enhanced notes working on every Mac first, with the fewest downloads to test. Larger models stay usable through a model file or a server. See PRD 07. |
 | 2026-11-25 | The bundled notes engine links llama.cpp as dylibs beside the statically linked whisper.cpp; one shared ggml is set aside | Linked statically the two ggml copies clash (the build succeeds, llama.cpp crashes). Sharing one would mean our own Whisper bindings and tie llama.cpp upgrades to whisper.cpp's; revisit if whisper-rs is replaced. See issue 037. |

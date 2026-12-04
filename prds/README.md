@@ -29,5 +29,5 @@ These were not in the scope doc. Each is a default picked to unblock the build.
 
 - Meetings root is `~/Documents/Mneme/`. Models and `settings.json` live in the app data folder (`~/Library/Application Support/app.mneme.desktop/`).
 - Bundle identifier is `app.mneme.desktop`.
-- Speaker bleed: v1 recommends headphones and does no echo cancellation (settled 2026-11-24).
+- Speaker bleed: the session cancels the echo of the system audio in the mic (settled 2026-12-04, issue 048; replaces "recommend headphones" of 2026-11-24).
 - Models come from the `ggerganov/whisper.cpp` repository on Hugging Face.

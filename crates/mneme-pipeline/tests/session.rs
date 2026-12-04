@@ -998,3 +998,71 @@ fn dropping_a_session_stops_it_and_finishes_the_transcript() {
         assert_eq!(Arc::strong_count(&fake), 1);
     });
 }
+
+/// [`config`] with echo cancellation on, as the app runs it.
+fn with_echo_cancellation() -> SessionConfig {
+    SessionConfig {
+        echo_cancellation: true,
+        ..config()
+    }
+}
+
+#[test]
+fn echo_cancellation_a_mic_that_ends_is_flushed_while_system_audio_goes_on() {
+    watchdog(|| {
+        // Me's audio runs out mid-sentence at 2.9 s; Them is quiet but runs
+        // on in real time, so the canceller must not hold Me's last frames
+        // waiting for it. (The bursts are further apart than in the test
+        // without the canceller: its tail would join bursts 700 ms apart.)
+        let me = Tape::new().burst_at(500, 300).burst_at(2_500, 400);
+        let them = Tape::new().quiet(60_000).live_source(Speaker::Them);
+        let sink = RecordingSink::new();
+        let session = Session::start(
+            sources([me.source(Speaker::Me), them]),
+            Arc::new(TestTranscriber::naming_lengths()),
+            sink.for_session(),
+            with_echo_cancellation(),
+        )
+        .unwrap();
+
+        let after = wait_for_status(&session, "both of Me's lines", |_| {
+            sink.lines_of(Speaker::Me).len() == 2
+        });
+        assert_eq!(after.state, SessionState::Recording);
+        assert_eq!(after.source(Speaker::Me).unwrap().phase, SourcePhase::Ended);
+        let lines = sink.lines_of(Speaker::Me);
+        assert_eq!(lines[0].0, 300, "{lines:?}");
+        assert_eq!(lines[1].0, 2_300, "{lines:?}");
+        session.stop();
+    });
+}
+
+#[test]
+fn echo_cancellation_a_mic_that_outlives_the_system_audio_carries_on() {
+    watchdog(|| {
+        // Them's audio runs out at 1 s; Me speaks after that, in real time.
+        // Its frames must not wait for system audio that will never come.
+        let me = bursts(&[2_000, 3_500], 300, 5_000).live_source(Speaker::Me);
+        let them = Tape::new().quiet(1_000).source(Speaker::Them);
+        let sink = RecordingSink::new();
+        let session = Session::start(
+            sources([me, them]),
+            Arc::new(TestTranscriber::naming_lengths()),
+            sink.for_session(),
+            with_echo_cancellation(),
+        )
+        .unwrap();
+
+        // The first line arrives while Me is still talking, not at the end.
+        wait_for_status(&session, "Me's first line", |_| {
+            !sink.lines_of(Speaker::Me).is_empty()
+        });
+        assert_eq!(session.status().state, SessionState::Recording);
+        let summary = session.wait();
+        assert_eq!(summary.end, EndReason::SourcesEnded);
+        let lines = sink.lines_of(Speaker::Me);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0].0, 1_800, "{lines:?}");
+        assert_eq!(lines[1].0, 3_300, "{lines:?}");
+    });
+}

@@ -25,7 +25,7 @@ What that report does not tell us, because the details were not recorded: whethe
 | A meetings folder synced from another Mac                         | Recovery assumes one running copy per folder                                                 | 013      |
 | Hiding a transcript's last line when its final newline is missing | Follows the crash-detection rule; one-place change to relax                                  | 011      |
 
-Decided by Francesco on 2026-11-24: the two-hour backlog limit stays, to protect memory (009); v1 keeps recommending headphones, with no echo cancellation. `ureq` 3.5.2 (the model downloader) stays; its changelog and advisories are checked before a release (release.md).
+Decided by Francesco on 2026-11-24: the two-hour backlog limit stays, to protect memory (009); v1 keeps recommending headphones, with no echo cancellation (replaced on 2026-12-04: the session now cancels the echo, issue 048). `ureq` 3.5.2 (the model downloader) stays; its changelog and advisories are checked before a release (release.md).
 
 ## Fixed on 2026-11-24 (issues 028–031, not yet seen in the real app)
 

@@ -13,6 +13,7 @@ use mneme_transcribe::Transcriber;
 
 use crate::capture::{self, AudioKeeper, CaptureParts};
 use crate::config::{SessionConfig, keep_audio_enabled};
+use crate::echo::EchoCanceller;
 use crate::shared::{BoxedSink, Hooks, Shared, SinkSlot, lock};
 use crate::status::{SessionStatus, SessionSummary};
 use crate::{TranscriptSink, worker};
@@ -177,10 +178,18 @@ impl Session {
             inner.audio_dir = Some(audio.dir().to_owned());
             inner.audio_error = audio.error().map(str::to_owned);
         }
+        // Only with system audio to cancel: without a system source, mic
+        // frames would wait for audio that never comes.
+        let has_system_audio = recorder
+            .status()
+            .iter()
+            .any(|source| source.speaker == Speaker::Them);
+        let echo = (config.echo_cancellation && has_system_audio).then(EchoCanceller::new);
         let parts = CaptureParts {
             recorder,
             frames,
             chunker: config.chunker,
+            echo,
             audio,
             sink,
             hooks,
