@@ -116,14 +116,14 @@ Commands and events for every method in the API contract, one `AppCore` holding 
 
 ### Made by Claude (the orchestrator) to structure the build
 
-| Decision                                                                                                   | Why                                                                                        |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| One crate per area in a Cargo workspace                                                                    | Each area builds and tests without the UI, and parallel work never touches the same files. |
-| One typed API module with a mock                                                                           | The UI could be built and tested before the backend existed.                               |
-| Sources, transcriber and transcript sink are traits with fakes                                             | The live session is tested end to end with no microphone, model or permissions.            |
-| Meetings in `~/Documents/Mneme`; models and settings in the app data folder; bundle id `app.mneme.desktop` | Defaults to unblock the build; the scope doc did not say. Easy to change.                  |
-| Headphones recommended, no echo cancellation                                                               | The scope doc left speaker bleed open; this is the cheap default. Still open.              |
-| Agents may not open the mic, create taps or launch the app unattended                                      | A permission prompt would appear on screen under the wrong app, or with nobody there.      |
+| Decision                                                                                                   | Why                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| One crate per area in a Cargo workspace                                                                    | Each area builds and tests without the UI, and parallel work never touches the same files.                                 |
+| One typed API module with a mock                                                                           | The UI could be built and tested before the backend existed.                                                               |
+| Sources, transcriber and transcript sink are traits with fakes                                             | The live session is tested end to end with no microphone, model or permissions.                                            |
+| Meetings in `~/Documents/Mneme`; models and settings in the app data folder; bundle id `app.mneme.desktop` | Defaults to unblock the build; the scope doc did not say. Easy to change.                                                  |
+| Headphones recommended, no echo cancellation                                                               | The scope doc left speaker bleed open; this is the cheap default. Replaced on 2026-12-04 by echo cancellation (issue 048). |
+| Agents may not open the mic, create taps or launch the app unattended                                      | A permission prompt would appear on screen under the wrong app, or with nobody there.                                      |
 
 ### Made by the implementing agents and accepted
 

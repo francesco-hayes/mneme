@@ -15,6 +15,7 @@ use mneme_audio::{
 use mneme_core::{AudioFrame, Speaker};
 use mneme_transcribe::{Chunker, ChunkerConfig};
 
+use crate::echo::EchoCanceller;
 use crate::shared::{DrainStart, Hooks, Shared, SinkSlot, lock, panic_message};
 use crate::status::{EndReason, KeptAudio, SessionState};
 
@@ -31,6 +32,9 @@ pub(crate) struct CaptureParts {
     pub(crate) recorder: Recorder,
     pub(crate) frames: FrameReceiver,
     pub(crate) chunker: ChunkerConfig,
+    /// Removes the system audio's echo from the mic frames before their
+    /// chunker sees them. `None` when the session runs without it.
+    pub(crate) echo: Option<EchoCanceller>,
     pub(crate) audio: Option<AudioKeeper>,
     /// The sink, to finalize here if the session gives up on the
     /// transcription thread.
@@ -163,6 +167,7 @@ fn capture(shared: &Shared, parts: CaptureParts, worker: &JoinHandle<()>) -> Cap
         recorder,
         frames,
         chunker,
+        echo,
         audio,
         sink: _,
         hooks,
@@ -171,6 +176,7 @@ fn capture(shared: &Shared, parts: CaptureParts, worker: &JoinHandle<()>) -> Cap
         shared,
         me: Chunker::new(Speaker::Me, chunker.clone()),
         them: Chunker::new(Speaker::Them, chunker),
+        echo,
         audio,
         live: vec![true; recorder.status().len()],
         frames_seen: 0,
@@ -230,6 +236,7 @@ struct CaptureState<'a> {
     shared: &'a Shared,
     me: Chunker,
     them: Chunker,
+    echo: Option<EchoCanceller>,
     audio: Option<AudioKeeper>,
     /// Per source, in the recorder's order: was it starting or running when
     /// last looked at?
@@ -250,18 +257,49 @@ impl CaptureState<'_> {
         {
             lock(&self.shared.inner).audio_error = Some(error);
         }
-        let chunker = match frame.speaker {
-            Speaker::Me => &mut self.me,
-            Speaker::Them => &mut self.them,
-        };
-        for chunk in chunker.push(&frame) {
-            self.shared.enqueue(chunk);
+        match (frame.speaker, &mut self.echo) {
+            // A mic frame goes to its chunker once the echo canceller lets
+            // it out, cleaned; it may hold it until the system audio for
+            // the same moment is in.
+            (Speaker::Me, Some(echo)) => {
+                let ready = echo.push_mic(frame);
+                self.chunk_me(ready);
+            }
+            (Speaker::Me, None) => self.chunk_me([frame]),
+            (Speaker::Them, echo) => {
+                if let Some(echo) = echo {
+                    let ready = echo.push_far(&frame);
+                    self.chunk_me(ready);
+                }
+                for chunk in self.them.push(&frame) {
+                    self.shared.enqueue(chunk);
+                }
+            }
+        }
+    }
+
+    /// Hands mic frames, cleaned or raw, to the Me chunker.
+    fn chunk_me(&mut self, frames: impl IntoIterator<Item = AudioFrame>) {
+        for frame in frames {
+            for chunk in self.me.push(&frame) {
+                self.shared.enqueue(chunk);
+            }
         }
     }
 
     /// Ends a speaker's stream: the chunk in progress, if it holds speech,
-    /// goes to the queue.
+    /// goes to the queue. The mic frames the echo canceller still holds go
+    /// to their chunker first: when the mic ends, all of them; when the
+    /// system audio ends, those that were waiting for it, and from then on
+    /// mic frames pass through as they are.
     fn flush(&mut self, speaker: Speaker) {
+        if let Some(echo) = &mut self.echo {
+            let ready = match speaker {
+                Speaker::Me => echo.flush(),
+                Speaker::Them => echo.far_ended(),
+            };
+            self.chunk_me(ready);
+        }
         let chunker = match speaker {
             Speaker::Me => &mut self.me,
             Speaker::Them => &mut self.them,

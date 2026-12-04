@@ -65,6 +65,13 @@ pub struct SessionConfig {
     /// How the sources are started. Default as the audio crate has it: the
     /// first source gets a second's head start.
     pub recorder: RecorderOptions,
+
+    /// Whether the system audio's echo is removed from the microphone before
+    /// it is transcribed, so a call without headphones keeps the other side
+    /// out of Me lines (issue 048). Default `true`. With headphones there is
+    /// no echo and the audio passes through about unchanged. Kept audio
+    /// (`MNEME_KEEP_AUDIO=1`) is always the raw microphone.
+    pub echo_cancellation: bool,
 }
 
 impl Default for SessionConfig {
@@ -75,6 +82,7 @@ impl Default for SessionConfig {
             max_backlog: DEFAULT_MAX_BACKLOG,
             chunker: ChunkerConfig::default(),
             recorder: RecorderOptions::default(),
+            echo_cancellation: true,
         }
     }
 }
@@ -108,6 +116,7 @@ mod tests {
         assert_eq!(config.audio_dir, None);
         assert_eq!(config.max_backlog, Duration::from_secs(7200));
         assert!(config.language.is_auto());
+        assert!(config.echo_cancellation);
         assert_eq!(
             SessionConfig::new(Language::english()).language,
             Language::english()

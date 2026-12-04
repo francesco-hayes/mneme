@@ -237,7 +237,7 @@ describe("step 2: permissions", () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        "Use headphones: without them the microphone also hears the other side of the call.",
+        "Headphones give the cleanest transcript. On speakers, Mneme removes the other side from your microphone, but words you say while they talk can be missed.",
       ),
     ).toBeVisible();
 

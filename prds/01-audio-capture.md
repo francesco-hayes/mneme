@@ -14,7 +14,7 @@ The mic alone only hears me. The other side of a Zoom or Meet call arrives as sy
 
 ## Non-goals
 
-- Echo cancellation. v1 recommends headphones (see Risks).
+- Echo cancellation in the capture layer. It runs in the live session (PRD 03), and the recorder's files stay raw.
 - Choosing input devices in the UI; v1 uses the system default input.
 - Windows capture (WASAPI loopback) and ScreenCaptureKit. The trait leaves room for both.
 
@@ -50,7 +50,7 @@ Both implement one trait: start with a shared start instant and a frame sink, st
 | Risk | Handling |
 | --- | --- |
 | Process taps are a new API with thin documentation | Built behind the trait. If it dead-ends, ScreenCaptureKit is the fallback. |
-| Speaker bleed without headphones | Not solved in v1. First run recommends headphones. |
+| Speaker bleed without headphones | The live session cancels the echo (PRD 03, issue 048). First run says headphones give the cleanest transcript. |
 | Permissions cannot be granted by an automated test | Live capture tests are marked ignored and listed as manual checks. |
 
 ## Done when

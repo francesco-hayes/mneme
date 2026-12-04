@@ -200,11 +200,19 @@ pub fn sources<const N: usize>(list: [FakeSource; N]) -> Vec<Box<dyn AudioSource
         .collect()
 }
 
-/// The session settings the tests use: English, and no head start between
-/// the sources so a test does not wait a second for the second one.
+/// The session settings the tests use: English, no head start between the
+/// sources so a test does not wait a second for the second one, and no echo
+/// cancellation.
+///
+/// The tapes' "speech" is the same 220 Hz tone on both channels, which an
+/// echo canceller rightly takes for echo, and it lengthens a burst's tail a
+/// little, which moves chunk boundaries the tests pin to the millisecond.
+/// The canceller is tested with it on in `echo.rs`, in `session.rs`
+/// ("echo cancellation" tests) and on real speech in `end_to_end.rs`.
 pub fn config() -> SessionConfig {
     let mut config = SessionConfig::new(Language::english());
     config.recorder.head_start = Duration::ZERO;
+    config.echo_cancellation = false;
     config
 }
 

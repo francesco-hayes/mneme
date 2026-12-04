@@ -17,7 +17,6 @@ Capture, chunking, transcription and storage exist as separate parts. A meeting 
 
 - Showing the transcript live. It stays hidden during the meeting.
 - Diarization beyond me vs. them.
-- Echo cancellation.
 
 ## Requirements
 
@@ -53,7 +52,7 @@ Sources, the transcriber and the transcript sink are traits. Tests run the whole
 
 ## Speaker bleed
 
-Without headphones, lines repeat and labels flip. Decided 2026-11-24: v1 recommends headphones and does no echo cancellation.
+Without headphones, lines repeat and labels flip. Decided 2026-12-04 (issue 048), replacing "recommend headphones, no echo cancellation" of 2026-11-24: the session removes the echo of the system audio from the mic before the Me chunker, with WebRTC's AEC3 (through `sonora`) and a gentler suppressor than its call default. Mic frames wait for the system audio of the same moment, at most 1.5 s of meeting time, and pass through untouched once there is no system source. Where both sides talk at once, some of the user's words can still be lost (19% on the test script, against 66% raw), so headphones remain the cleanest setup. `SessionConfig::echo_cancellation` turns it off. Kept audio stays raw.
 
 ## Done when
 

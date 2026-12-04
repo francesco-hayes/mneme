@@ -15,6 +15,9 @@ mneme-transcribe = { path = "../mneme-transcribe" }
 # Only for the adapter that makes the store's `TranscriptWriter` a
 # `TranscriptSink` (src/sink.rs). The session itself knows the trait only.
 mneme-store = { path = "../mneme-store" }
+# Echo cancellation (issue 048): a pure Rust port of WebRTC's audio
+# processing, used only for its AEC3. BSD-3-Clause, no network crates.
+sonora = "=0.3.0"
 
 [dev-dependencies]
 # Temp folders for the kept-audio tests and the end-to-end test's store.

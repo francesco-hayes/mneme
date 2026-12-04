@@ -7,15 +7,15 @@
 //!  mneme-audio's Recorder           capture thread                 transcription thread
 //!  (a thread per source)            "mneme-session"                "mneme-transcribe"
 //!
-//!  mic source ────┐  frames   ┌─► chunker(Me) ───┐  chunks   ┌──────────────────────────┐
-//!                 ├──────────►│                  ├──────────►│ queue, oldest start first │
-//!  system source ─┘  (mpsc)   └─► chunker(Them) ─┘           └────────────┬─────────────┘
-//!                                 │                                       ▼
-//!                                 └─► mic.wav, system.wav       transcriber.transcribe(chunk)
-//!                                     (MNEME_KEEP_AUDIO=1)                 │ spans
-//!                                                                          ▼
-//!                                                               sink.append(line) per span
-//!                                                               sink.finalize() at the end
+//!  mic source ────┐  frames   ┌─► echo canceller ─► chunker(Me) ─┐  chunks   ┌──────────────────────────┐
+//!                 ├──────────►│        ▲ reference                 ├──────────►│ queue, oldest start first │
+//!  system source ─┘  (mpsc)   └────────┴─────────► chunker(Them) ──┘           └────────────┬─────────────┘
+//!                                 │                                                         ▼
+//!                                 └─► mic.wav, system.wav           transcriber.transcribe(chunk)
+//!                                     (MNEME_KEEP_AUDIO=1)                                  │ spans
+//!                                                                                           ▼
+//!                                                                                sink.append(line) per span
+//!                                                                                sink.finalize() at the end
 //! ```
 //!
 //! # The parts
@@ -40,7 +40,10 @@
 //! - **Capture thread.** Owns the [`mneme_audio::Recorder`] (which runs each
 //!   source on a thread of its own and delivers one stream of frames) and
 //!   the two chunkers. Every frame goes to its speaker's chunker; every
-//!   chunk a chunker completes goes to the queue. It also notices a source
+//!   chunk a chunker completes goes to the queue. Mic frames first go
+//!   through the echo canceller, which removes the system audio's echo
+//!   (issue 048, [`SessionConfig::echo_cancellation`]); it holds a mic frame
+//!   until the system audio of the same moment is in, at most 1.5 s. It also notices a source
 //!   that ended and flushes that speaker's chunker, and at the end it stops
 //!   the recorder, flushes both chunkers, closes the queue, waits for the
 //!   transcription thread and publishes the summary.
@@ -115,6 +118,7 @@
 
 mod capture;
 mod config;
+mod echo;
 mod queue;
 mod session;
 mod shared;

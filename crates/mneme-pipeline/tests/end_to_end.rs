@@ -16,13 +16,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mneme_audio::{AudioSource, FakeSource, SourcePhase};
+use mneme_audio::{AudioSource, FakeSource, Pacing, SourcePhase, read_wav_16k_mono};
 use mneme_core::Speaker;
 use mneme_pipeline::{EndReason, Session, SessionConfig, Transcriber, keep_audio_enabled};
 use mneme_store::{MeetingStatus, NewMeeting, StartTime, Store, Transcript};
 use mneme_transcribe::{Language, WhisperEngine};
 
-use common::watchdog;
+use common::{RecordingSink, watchdog};
 
 const DEFAULT_MODEL: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -87,6 +87,11 @@ fn speech_on_both_channels_becomes_an_ordered_transcript_in_a_meeting_folder() {
         let mut config = SessionConfig::new(Language::english());
         config.audio_dir = Some(store.meeting(&meeting.id).unwrap().folder);
         config.recorder.head_start = Duration::ZERO;
+        // This test is about the pipeline, with both speakers saying the
+        // whole fixture over each other. Echo cancellation would trade some
+        // of Me's overlapping words for keeping echo out (issue 048), which
+        // the test below checks.
+        config.echo_cancellation = false;
 
         let session = Session::start(sources, transcriber, writer, config).unwrap();
         // Both files run out and the session finishes the transcript by
@@ -190,5 +195,104 @@ fn speech_on_both_channels_becomes_an_ordered_transcript_in_a_meeting_folder() {
             assert_eq!(names, ["notes-timeline.jsonl", "notes.md", "transcript.md"]);
             assert_eq!(summary.audio, None);
         }
+    });
+}
+
+/// The fixture played twice as Them, and the mic hearing it through a room
+/// (delayed, quieter, one reflection, a little noise), with nobody at the
+/// mic. Runs a session and returns Me's lines.
+///
+/// With echo cancellation the sources play in real time, as devices do: the
+/// canceller holds a mic frame for the system audio of the same moment for
+/// at most 1.5 s of meeting time, so a fake mic that raced seconds ahead of
+/// a fake system source would be cleaned against silence.
+fn me_lines_with_echo(model: &std::path::Path, echo_cancellation: bool) -> Vec<(u64, String)> {
+    let speech = read_wav_16k_mono(SPEECH_WAV).unwrap();
+    let mut far = speech.clone();
+    far.extend(&speech);
+    far.extend(vec![0.0; 16_000]);
+    let delay = 60 * 16;
+    let mut mic = vec![0.0f32; far.len()];
+    let mut noise = 0x1234_5678u32;
+    for (i, sample) in mic.iter_mut().enumerate() {
+        noise ^= noise << 13;
+        noise ^= noise >> 17;
+        noise ^= noise << 5;
+        *sample = 0.001 * ((noise as f32 / u32::MAX as f32) * 2.0 - 1.0);
+        if i >= delay {
+            *sample += 0.4 * far[i - delay];
+        }
+        if i >= delay + 200 {
+            *sample += 0.1 * far[i - delay - 200];
+        }
+    }
+
+    let engine = Arc::new(WhisperEngine::load(model).expect("the test model should load"));
+    let sink = RecordingSink::new();
+    let pacing = if echo_cancellation {
+        Pacing::RealTime
+    } else {
+        Pacing::Fast
+    };
+    let sources: Vec<Box<dyn AudioSource>> = vec![
+        Box::new(FakeSource::from_samples(Speaker::Me, mic).with_pacing(pacing)),
+        Box::new(FakeSource::from_samples(Speaker::Them, far).with_pacing(pacing)),
+    ];
+    let mut config = SessionConfig::new(Language::english());
+    config.recorder.head_start = Duration::ZERO;
+    config.echo_cancellation = echo_cancellation;
+    let transcriber: Arc<dyn Transcriber> = engine.clone();
+    let session =
+        Session::start(sources, transcriber, Box::new(sink.for_session()), config).unwrap();
+    let summary = session.wait();
+    drop(session);
+    // Drop the model before the process can exit (whisper.cpp's Metal
+    // backend aborts otherwise).
+    drop(Arc::try_unwrap(engine).unwrap_or_else(|_| panic!("the session still holds the engine")));
+    assert!(summary.transcript_is_complete(), "{summary:?}");
+    assert!(
+        !sink.lines_of(Speaker::Them).is_empty(),
+        "Them should have lines"
+    );
+    sink.lines_of(Speaker::Me)
+}
+
+#[test]
+fn the_other_side_heard_through_speakers_stays_out_of_me_lines() {
+    let Some(model) = model_path() else {
+        let _ = writeln!(
+            std::io::stderr(),
+            "SKIPPED the_other_side_heard_through_speakers_stays_out_of_me_lines: \
+             no Whisper model file. Run crates/mneme-transcribe/scripts/fetch-test-model.sh, \
+             or set MNEME_TEST_MODEL."
+        );
+        return;
+    };
+    watchdog(move || {
+        WhisperEngine::silence_log();
+        // Without the canceller the echo is plain enough to transcribe: the
+        // test is not passing on audio Whisper could not hear anyway.
+        let raw = me_lines_with_echo(&model, false);
+        let said = raw
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            said.to_lowercase().contains("lazy dog"),
+            "without echo cancellation Me should hear the echo: {raw:?}"
+        );
+
+        // With it, the second time round (once AEC3 has converged) none of
+        // it reaches Me, and at most a few words of the first.
+        let cleaned = me_lines_with_echo(&model, true);
+        println!("Me with echo cancellation: {cleaned:?}");
+        let later: Vec<_> = cleaned.iter().filter(|(ms, _)| *ms >= 5_750).collect();
+        assert!(later.is_empty(), "echo reached Me lines: {cleaned:?}");
+        let words = cleaned
+            .iter()
+            .map(|(_, text)| text.split_whitespace().count())
+            .sum::<usize>();
+        assert!(words <= 4, "echo reached Me lines: {cleaned:?}");
     });
 }
