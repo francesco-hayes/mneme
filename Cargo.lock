@@ -2362,6 +2362,7 @@ dependencies = [
 name = "mneme-chat-client"
 version = "0.5.0"
 dependencies = [
+ "libc",
  "security-framework",
  "serde",
  "serde_json",
@@ -2416,6 +2417,7 @@ name = "mneme-store"
 version = "0.5.0"
 dependencies = [
  "chrono",
+ "libc",
  "mneme-core",
  "saphyr",
  "serde",

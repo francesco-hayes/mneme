@@ -62,12 +62,30 @@ impl fmt::Debug for ApiKey {
 }
 
 /// `text` with every occurrence of `secret` replaced.
+///
+/// Server messages are shortened to a few hundred characters (ending in
+/// `…`) before they get here, so a server that echoes the key can have it
+/// cut in two. The start of the key just before that `…` is replaced as
+/// well.
 pub(crate) fn redact(text: &str, secret: &str) -> String {
     if secret.is_empty() {
-        text.to_owned()
-    } else {
-        text.replace(secret, REDACTED)
+        return text.to_owned();
     }
+    let text = text.replace(secret, REDACTED);
+    let Some(before) = text.strip_suffix('…') else {
+        return text;
+    };
+    // Shorter pieces could match ordinary words and give nothing away.
+    const SHORTEST: usize = 4;
+    for len in (SHORTEST..secret.len()).rev() {
+        if !secret.is_char_boundary(len) {
+            continue;
+        }
+        if let Some(kept) = before.strip_suffix(&secret[..len]) {
+            return format!("{kept}{REDACTED}…");
+        }
+    }
+    text
 }
 
 /// Where keys are kept, one per host. [`Keychain`] in the app; a map in

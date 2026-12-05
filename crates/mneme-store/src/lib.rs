@@ -66,6 +66,7 @@ mod error;
 mod frontmatter;
 mod list;
 mod meeting;
+mod meeting_file;
 mod naming;
 mod notes;
 mod recovery;
@@ -85,6 +86,7 @@ pub use meeting::{
     ENHANCED_FILE, Meeting, MeetingId, MeetingStatus, MeetingSummary, NOTES_FILE, TIMELINE_FILE,
     TRANSCRIPT_FILE,
 };
+pub use meeting_file::{MAX_MEETING_FILE_BYTES, read_meeting_file, read_meeting_text};
 pub use naming::{DEFAULT_FOLDER_TITLE, sanitize_title};
 pub use notes::{SavedNotes, heading_title};
 pub use recovery::{RecoveredMeeting, RecoveryFailure, RecoveryReport};

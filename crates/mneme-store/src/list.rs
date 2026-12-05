@@ -45,6 +45,7 @@ use std::sync::{Mutex, PoisonError};
 use crate::error::{Error, Result};
 use crate::frontmatter::NotesFile;
 use crate::meeting::{KEY_ID, Meeting, MeetingId, MeetingSummary, NOTES_FILE};
+use crate::meeting_file::read_meeting_text;
 use crate::naming::looks_like_meeting_folder;
 use crate::store::{self, OpenNotes, Store};
 use crate::transcript::count_transcript_lines;
@@ -533,7 +534,7 @@ fn read_folder(folder: &Path) -> Result<Option<OpenNotes>, Broken> {
     let path = folder.join(NOTES_FILE);
     let broken = |id, error| Broken { id, error };
 
-    let text = match fs::read_to_string(&path) {
+    let text = match read_meeting_text(&path) {
         Ok(text) => text,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(broken(None, Error::io(&path, err))),
@@ -561,7 +562,7 @@ fn id_of(doc: &NotesFile) -> Option<MeetingId> {
 
 /// Whether the `notes.md` in `folder` carries this id right now.
 fn folder_has_id(folder: &Path, id: &MeetingId) -> bool {
-    let Ok(text) = fs::read_to_string(folder.join(NOTES_FILE)) else {
+    let Ok(text) = read_meeting_text(&folder.join(NOTES_FILE)) else {
         return false;
     };
     let Ok(doc) = NotesFile::parse(&text) else {

@@ -15,7 +15,7 @@
 //! newline is a line that was cut off mid-write: the parser skips it, and the
 //! next append starts on a fresh line.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -25,6 +25,7 @@ use mneme_core::{Segment, Speaker, format_timestamp, parse_timestamp};
 use crate::append::{is_file_at, is_linked, open_for_append, write_lines};
 use crate::error::{Error, Result};
 use crate::meeting::{MeetingId, TRANSCRIPT_FILE};
+use crate::meeting_file::read_meeting_file;
 use crate::safe_write::PendingWrite;
 use crate::store::{self, Store};
 
@@ -327,7 +328,7 @@ pub(crate) fn finalize_file(path: &Path) -> Result<TranscriptStats> {
 /// sorted or does not exist. Separate so a test can stop here, which is what
 /// a crash during the sort looks like.
 fn stage_sorted(path: &Path) -> Result<(Option<PendingWrite>, TranscriptStats)> {
-    let bytes = match fs::read(path) {
+    let bytes = match read_meeting_file(path) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             return Ok((None, TranscriptStats::default()));
@@ -466,7 +467,7 @@ fn flatten(text: &str) -> String {
 }
 
 pub(crate) fn read_or_empty(path: &Path) -> Result<Vec<u8>> {
-    match fs::read(path) {
+    match read_meeting_file(path) {
         Ok(bytes) => Ok(bytes),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(err) => Err(Error::io(path, err)),
@@ -476,6 +477,7 @@ pub(crate) fn read_or_empty(path: &Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn segment(speaker: Speaker, start_ms: u64, text: &str) -> Segment {
         Segment {
