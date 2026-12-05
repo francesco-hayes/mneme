@@ -26,7 +26,7 @@ minijinja = { version = "3.1.0", features = ["json", "loop_controls"] }
 # chat templates call.
 minijinja-contrib = { version = "3.1.0", features = ["pycompat"] }
 # `sysctlbyname("hw.memsize")` for the Mac's memory.
-libc = "0.2.191"
+libc = { workspace = true }
 
 [dev-dependencies]
 # Whisper for the one-process test (tests/one_process.rs).

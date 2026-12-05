@@ -31,6 +31,7 @@ mod client;
 mod error;
 mod host;
 mod key;
+mod peer;
 mod sse;
 
 #[cfg(test)]

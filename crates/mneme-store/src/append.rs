@@ -13,16 +13,19 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use crate::error::{Error, Result};
+use crate::meeting_file::open_plain_file;
 
 /// Opens a file for appending, creating it if it is missing. Also readable,
 /// to look at how the file ends.
+///
+/// A link or anything else that is not a plain file is refused, so lines are
+/// never written outside the meeting folder (see `meeting_file`).
 pub(crate) fn open_for_append(path: &Path) -> Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .append(true)
-        .create(true)
-        .open(path)
-        .map_err(|err| Error::io(path, err))
+    open_plain_file(
+        path,
+        OpenOptions::new().read(true).append(true).create(true),
+    )
+    .map_err(|err| Error::io(path, err))
 }
 
 /// Appends `lines`, which must be whole lines each ending in a newline, to a
@@ -63,12 +66,13 @@ fn ends_with_newline(file: &mut File) -> io::Result<bool> {
 
 /// Whether `path` names the very file that `file` has open. False after the
 /// folder was renamed, or the file was replaced or deleted: a value that
-/// keeps a file open uses this to notice and find the file again.
+/// keeps a file open uses this to notice and find the file again. A link
+/// put in place of the file is not followed: it is not the open file.
 #[cfg(unix)]
 pub(crate) fn is_file_at(file: &File, path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
 
-    match (file.metadata(), fs::metadata(path)) {
+    match (file.metadata(), fs::symlink_metadata(path)) {
         (Ok(open), Ok(named)) => open.dev() == named.dev() && open.ino() == named.ino(),
         _ => false,
     }

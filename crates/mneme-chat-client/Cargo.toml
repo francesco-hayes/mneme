@@ -23,3 +23,6 @@ serde_json = { workspace = true }
 # use. Default features are TLS options (ALPN, session tickets) for its
 # SecureTransport module, which this crate does not use.
 security-framework = { version = "3.7.0", default-features = false }
+# libproc (`proc_listpids`, `proc_pidinfo`, `proc_pidfdinfo`): a server on
+# localhost must belong to the current user (peer.rs).
+libc = { workspace = true }

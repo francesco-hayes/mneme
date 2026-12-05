@@ -519,3 +519,43 @@ fn refused_urls_open_no_connection() {
     let (_, result) = chat("ftp://localhost", None, &token());
     assert!(matches!(result, Err(ChatError::InvalidUrl { .. })));
 }
+
+#[test]
+fn a_key_cut_in_two_by_a_shortened_message_is_still_removed() {
+    let server = TestServer::start();
+    // The echoed key straddles the cut at 300 characters.
+    server.route(
+        "/v1/models",
+        Reply::Text(401, format!("{}{SECRET}", "a".repeat(290))),
+    );
+    let base = server.base_url();
+    let key = key_for(&base);
+
+    let error = list_models_with(&token(), &base, Some(&key)).unwrap_err();
+    let ChatError::Status { message, .. } = &error else {
+        panic!("{error:?}");
+    };
+    assert!(!message.contains(&SECRET[..10]), "{message}");
+    assert!(message.ends_with("[key removed]…"), "{message}");
+}
+
+#[test]
+fn a_reply_that_never_ends_is_cut_off() {
+    let server = TestServer::start();
+    let piece = "x".repeat(512 * 1024);
+    server.route(
+        "/v1/chat/completions",
+        Reply::Stream {
+            chunks: vec![chunk(&piece); 40],
+            delay: Duration::ZERO,
+        },
+    );
+    let base = server.base_url();
+
+    let (pieces, result) = chat(&base, None, &token());
+    assert!(
+        matches!(&result, Err(ChatError::BadResponse { message, .. }) if message.contains("over 16 MB")),
+        "{result:?}"
+    );
+    assert!(pieces.len() <= 32, "{}", pieces.len());
+}

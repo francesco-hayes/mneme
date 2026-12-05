@@ -61,6 +61,11 @@ pub enum ChatError {
     Cancelled,
     /// Reading, writing or deleting the key in the Keychain failed.
     Keychain { message: String },
+    /// A server on this Mac answered, but not from a program of the current
+    /// user: another account may be using the port. Nothing was sent.
+    NotYourServer { host: String },
+    /// A server redirected from HTTPS to plain HTTP. Nothing was sent there.
+    RedirectToHttp { host: String },
 }
 
 impl ChatError {
@@ -120,6 +125,8 @@ impl ChatError {
             ChatError::Keychain { message } => ChatError::Keychain {
                 message: r(message),
             },
+            ChatError::NotYourServer { host } => ChatError::NotYourServer { host: r(host) },
+            ChatError::RedirectToHttp { host } => ChatError::RedirectToHttp { host: r(host) },
         }
     }
 }
@@ -182,6 +189,17 @@ impl fmt::Display for ChatError {
             ),
             ChatError::Cancelled => write!(f, "Cancelled."),
             ChatError::Keychain { message } => write!(f, "Could not use the Keychain: {message}"),
+            ChatError::NotYourServer { host } => write!(
+                f,
+                "The server on {host} is not running under your account on this Mac, so \
+                 nothing was sent. Another account may be using that port. Start your own \
+                 server and try again."
+            ),
+            ChatError::RedirectToHttp { host } => write!(
+                f,
+                "{host} redirected from HTTPS to plain HTTP. Mneme does not follow that \
+                 redirect; nothing was sent over plain HTTP."
+            ),
         }
     }
 }

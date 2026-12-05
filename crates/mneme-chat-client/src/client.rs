@@ -13,7 +13,7 @@ use ureq::Body;
 use ureq::http::{Response, Uri};
 
 use crate::error::{ChatError, TimeoutPhase};
-use crate::host::{ServerUrl, check_https, parse_origin};
+use crate::host::{HostKind, Scheme, ServerUrl, check_https, host_kind, parse_origin};
 use crate::key::ApiKey;
 use crate::sse::{EventReader, Item};
 
@@ -24,6 +24,9 @@ pub const MAX_REDIRECTS: u32 = 3;
 const ERROR_BODY_BYTES: u64 = 64 * 1024;
 /// The largest model list or non-streamed reply read.
 const JSON_BODY_BYTES: u64 = 16 * 1024 * 1024;
+/// The most text a streamed reply may add up to. Notes are a few kilobytes;
+/// this only stops a server that never ends its reply.
+const REPLY_TEXT_BYTES: usize = 16 * 1024 * 1024;
 /// Server messages in errors are cut to this many characters.
 const MESSAGE_CHARS: usize = 300;
 
@@ -279,6 +282,7 @@ fn streamed_reply(
     let mut events = EventReader::new(BufReader::new(response.into_body().into_reader()));
     let mut last_new = Instant::now();
     let mut finish_reason = None;
+    let mut text_bytes = 0usize;
     loop {
         if cancel.is_cancelled() {
             return Err(ChatError::Cancelled);
@@ -321,6 +325,16 @@ fn streamed_reply(
                     if let Some(text) = choice.pointer("/delta/content").and_then(Value::as_str)
                         && !text.is_empty()
                     {
+                        text_bytes += text.len();
+                        if text_bytes > REPLY_TEXT_BYTES {
+                            return Err(ChatError::BadResponse {
+                                host: host.to_owned(),
+                                message: format!(
+                                    "the reply is over {} MB, more than notes can be.",
+                                    REPLY_TEXT_BYTES / (1024 * 1024)
+                                ),
+                            });
+                        }
                         on_text(text);
                     }
                     if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
@@ -403,6 +417,20 @@ fn send(
         if cancel.is_cancelled() {
             return Err(ChatError::Cancelled);
         }
+        // A server on this Mac must belong to this user (see `peer`). Checked
+        // on every hop: a redirect may change the port.
+        let (hop_origin, _) = parse_origin(&target)?;
+        if host_kind(&hop_origin.host) == HostKind::Loopback {
+            let port = hop_origin.port.unwrap_or(match hop_origin.scheme {
+                Scheme::Http => 80,
+                Scheme::Https => 443,
+            });
+            crate::peer::check_loopback_server(
+                &hop_origin.host,
+                port,
+                cancel.policy().connect_timeout,
+            )?;
+        }
         let agent = cancel.agent();
         let result = match &body {
             None => {
@@ -444,6 +472,7 @@ fn send(
                     });
                 }
                 check_https(&origin)?;
+                refuse_downgrade(hop_origin.scheme, origin.scheme, host)?;
                 if body.is_some() && !matches!(status, 307 | 308) {
                     return Err(bad_redirect(format!(
                         "status {status} would resend the request without its content"
@@ -460,6 +489,17 @@ fn send(
         }
     }
     unreachable!("the loop returns on its last hop")
+}
+
+/// The key and the meeting are sent again on the next hop of a redirect:
+/// never let one take them from HTTPS to plain HTTP, even on the same host.
+fn refuse_downgrade(from: Scheme, to: Scheme, host: &str) -> Result<(), ChatError> {
+    if from == Scheme::Https && to == Scheme::Http {
+        return Err(ChatError::RedirectToHttp {
+            host: host.to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// The absolute URL a `Location` header leads to from `current`, or `None`
@@ -627,6 +667,19 @@ fn read_error(cancel: &CancelToken, host: &str, last_new: Instant, error: &io::E
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_redirect_from_https_to_http_is_refused() {
+        assert_eq!(
+            refuse_downgrade(Scheme::Https, Scheme::Http, "nas.local"),
+            Err(ChatError::RedirectToHttp {
+                host: "nas.local".to_owned()
+            })
+        );
+        refuse_downgrade(Scheme::Https, Scheme::Https, "nas.local").unwrap();
+        refuse_downgrade(Scheme::Http, Scheme::Http, "nas.local").unwrap();
+        refuse_downgrade(Scheme::Http, Scheme::Https, "nas.local").unwrap();
+    }
 
     #[test]
     fn server_messages() {

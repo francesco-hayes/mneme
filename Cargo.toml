@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0-beta.1"
 edition = "2024"
 license = "MIT"
 
@@ -26,6 +26,9 @@ license = "MIT"
 mneme-core = { path = "crates/mneme-core" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# Raw OS calls: open flags in mneme-store, process info in mneme-chat-client,
+# memory size in mneme-llm.
+libc = "0.2.191"
 
 # llama-cpp-sys-2 0.1.161 (the latest release, pulled in by mneme-llm's
 # llama-cpp-2) with one fix to its build script: it found the profile folder

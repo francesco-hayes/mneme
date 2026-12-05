@@ -27,18 +27,27 @@ fn serve(chunks: Vec<String>, hold: bool) -> (String, mpsc::Receiver<String>, mp
     let (body_tx, body_rx) = mpsc::channel();
     let (closed_tx, closed_rx) = mpsc::channel();
     thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        // Before the request, the client opens a test connection to check
+        // that this server runs under the same account, and closes it
+        // without sending anything (mneme-chat-client's `peer`). Skip it.
+        let (stream, mut reader, mut line) = loop {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) > 0 {
+                break (stream, reader, line);
+            }
+        };
         let mut length = 0;
         loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
             if line == "\r\n" {
                 break;
             }
             if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                 length = value.trim().parse().unwrap();
             }
+            line.clear();
+            reader.read_line(&mut line).unwrap();
         }
         let mut body = vec![0; length];
         reader.read_exact(&mut body).unwrap();
