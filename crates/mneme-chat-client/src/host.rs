@@ -11,7 +11,8 @@ use crate::error::ChatError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HostKind {
     /// This Mac: `localhost`, `127.0.0.0/8` or `::1`. Plain HTTP is allowed
-    /// and no approval is needed.
+    /// and no approval is needed, but before each request the server must
+    /// turn out to be a program of the current user (see `peer`).
     Loopback,
     /// The local network: `10.*`, `172.16–31.*`, `192.168.*` or a `*.local`
     /// name. Plain HTTP is allowed; approval is needed.

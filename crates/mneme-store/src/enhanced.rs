@@ -50,6 +50,7 @@ use crate::meeting::{
     ENHANCED_FILE, KEY_TITLE, KEY_TITLE_EDITED, MeetingId, MeetingStatus, MeetingSummary,
     TRANSCRIPT_FILE, format_bool, format_date, format_optional, invalid, optional, parse_bool,
 };
+use crate::meeting_file::read_meeting_text;
 use crate::naming::normalize_title;
 use crate::notes::heading_title;
 use crate::safe_write::{is_temp_file_of, safe_write};
@@ -453,7 +454,7 @@ fn remove_leftovers(folder: &Path) {
 
 /// Reads and parses the `enhanced.md` at `path`. `None` when there is none.
 fn read_enhanced(path: &Path) -> Result<Option<(NotesFile, EnhancedNotes)>> {
-    let text = match fs::read_to_string(path) {
+    let text = match read_meeting_text(path) {
         Ok(text) => text,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(Error::io(path, err)),

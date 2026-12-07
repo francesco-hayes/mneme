@@ -14,6 +14,7 @@ use crate::meeting::{
     KEY_DURATION, KEY_STATUS, KEY_TITLE, KEY_TITLE_EDITED, MeetingId, MeetingStatus,
     MeetingSummary, NOTES_FILE, format_bool, format_duration,
 };
+use crate::meeting_file::read_meeting_text;
 use crate::naming::{MAX_FOLDER_NUMBER, normalize_title, numbered_folder_name};
 use crate::safe_write::{PendingWrite, safe_write, sync_dir};
 use crate::time::StartTime;
@@ -360,7 +361,7 @@ impl OpenNotes {
 /// is going to write the file back.
 pub(crate) fn load(folder: &Path) -> Result<OpenNotes> {
     let path = folder.join(NOTES_FILE);
-    let text = fs::read_to_string(&path).map_err(|err| Error::io(&path, err))?;
+    let text = read_meeting_text(&path).map_err(|err| Error::io(&path, err))?;
     let doc = NotesFile::parse(&text).map_err(|err| Error::frontmatter(&path, err))?;
     let summary =
         MeetingSummary::from_notes(&doc, folder).map_err(|err| Error::frontmatter(&path, err))?;

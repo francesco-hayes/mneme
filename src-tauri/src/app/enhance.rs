@@ -1068,7 +1068,7 @@ enum Failure {
 
 /// `notes-timeline.jsonl`, or nothing when the meeting has none.
 fn read_timeline(folder: &Path) -> String {
-    match std::fs::read_to_string(folder.join(TIMELINE_FILE)) {
+    match mneme_store::read_meeting_text(&folder.join(TIMELINE_FILE)) {
         Ok(text) => text,
         Err(error) => {
             if error.kind() != std::io::ErrorKind::NotFound {
