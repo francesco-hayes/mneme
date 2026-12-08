@@ -1,4 +1,4 @@
-/* The button and, under it, its menu. */
+/* The button; its menu is drawn at the end of the page (see MenuButton). */
 .menuButton {
   position: relative;
 }
@@ -8,12 +8,10 @@
   color: var(--color-text);
 }
 
-/* Opens under the button, its right edge on the button's, over what follows. */
+/* Pinned to the window over everything but a dialog; MenuButton sets where. */
 .menu {
-  position: absolute;
-  top: calc(100% + var(--space-1));
-  right: 0;
-  z-index: 1;
+  position: fixed;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   min-width: 160px;
