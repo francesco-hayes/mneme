@@ -117,7 +117,7 @@
 }
 
 .turn[data-speaker="Me"] .text {
-  border-inline-start-color: var(--color-text);
+  border-inline-start-color: var(--color-accent);
   background: var(--color-highlight);
 }
 

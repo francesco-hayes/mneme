@@ -28,12 +28,12 @@
 
 .bar::-webkit-progress-value {
   border-radius: var(--radius-full);
-  background: var(--color-text);
+  background: var(--color-accent);
 }
 
 .bar::-moz-progress-bar {
   border-radius: var(--radius-full);
-  background: var(--color-text);
+  background: var(--color-accent);
 }
 
 /* Stopping: the bar keeps its length and loses its color. */

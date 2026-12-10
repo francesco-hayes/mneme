@@ -58,7 +58,7 @@ textarea {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-text) 16%, transparent);
+  background: var(--color-selection);
 }
 
 .selectable {

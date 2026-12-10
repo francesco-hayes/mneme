@@ -45,21 +45,21 @@
   font-size: var(--text-small);
 }
 
-/* Solid in the text color: black, or white in dark. Flat, no shadow. */
+/* Solid in the accent, the icon's terracotta. Flat, no shadow. */
 .primary {
   border-color: transparent;
-  background: var(--color-primary);
+  background: var(--color-accent);
   box-shadow: none;
-  color: var(--color-on-primary);
+  color: var(--color-on-accent);
 }
 
 /* Toward the page's color a little. */
 .primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-primary) 88%, var(--color-bg));
+  background: color-mix(in srgb, var(--color-accent) 88%, var(--color-bg));
 }
 
 .primary:active:not(:disabled) {
-  background: color-mix(in srgb, var(--color-primary) 80%, var(--color-bg));
+  background: color-mix(in srgb, var(--color-accent) 80%, var(--color-bg));
 }
 
 /* Destructive: red words on a soft red wash, no border. */
