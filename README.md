@@ -23,7 +23,7 @@
 
 Mneme listens to a meeting, transcribes it live with a [Whisper](https://github.com/openai/whisper) model running on your Mac, and keeps your notes and the transcript side by side as Markdown files in a folder you own.
 
-There are no accounts, no telemetry and no cloud. Nothing leaves your Mac unless you point Mneme at a server: the only network requests are downloading the transcription model you choose, the notes server you name (only if you set one up), and asking GitHub whether a new version is out (only if you turn that on or press Check now). Without these it works with Wi-Fi off.
+There are no accounts, no telemetry and no cloud. Nothing leaves your Mac unless you point Mneme at a server: the only network requests are downloading the models you choose, the notes server you name (only if you set one up), and asking GitHub whether a new version is out (only if you turn that on or press Check now). Without these it works with Wi-Fi off.
 
 ![Mneme showing a meeting's Markdown notes beside its transcript, with folders of meetings in the sidebar](docs/screenshot.png)
 
@@ -35,11 +35,12 @@ There are no accounts, no telemetry and no cloud. Nothing leaves your Mac unless
 - **Live, local transcription.** whisper.cpp runs on your Mac and transcribes while the meeting is still going. The transcript is ready the moment you press Stop.
 - **Both sides of the call.** Mneme records your microphone and the Mac's system audio as two separate channels, so every transcript line is labeled **Me** or **Them**. No bot joins your call.
 - **Notes beside the transcript.** Type your own notes in a Markdown editor while the transcript fills in out of view. A `# heading` in your notes becomes the meeting's title.
+- **Enhanced notes.** One click turns your rough notes and the transcript into clean notes with decisions and action items. It runs on a model on your Mac by default, or on a server you choose, such as LM Studio or Ollama. Your own notes are never changed.
 - **Plain files, no lock-in.** Each meeting is a folder with `notes.md` and `transcript.md`. Open them in any editor, sync them however you like, grep them, keep them forever.
 - **Crash-safe.** Every transcript line is written to disk as it arrives. If the Mac or the app quits mid-meeting, the meeting comes back marked as interrupted, with its transcript.
 - **Folders.** Group meetings by client, project or team from the sidebar.
 - **Stays out of the way.** Start and stop from the menu bar or a global shortcut, from any app.
-- **Pick your model.** Choose from English-only and multilingual Whisper models, from Tiny (78 MB) to Large v3 (3.1 GB). Downloads are checksum-verified.
+- **Pick your models.** Choose from English-only and multilingual Whisper models, from Tiny (78 MB) to Large v3 (3.1 GB), and a notes model for enhanced notes, or use a model file you already have. Downloads are checksum-verified.
 
 ## How it works
 
@@ -76,6 +77,7 @@ Meetings live in `~/Documents/Mneme` by default; you can choose another folder i
 ~/Documents/Mneme/
 ├── 2026-10-27 0930 Standup/
 │   ├── notes.md               your notes, with a small frontmatter header
+│   ├── enhanced.md            enhanced notes, if you made them
 │   ├── transcript.md          [00:01:23] Them: …
 │   └── notes-timeline.jsonl   when each note line was written, in meeting time
 └── Acme/                      a folder of meetings
@@ -118,8 +120,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for tests, linting, the project layout, t
 
 ## Roadmap
 
-- **Enhanced notes:** turn your rough notes and the transcript into clean notes with decisions and action items, with a model on your Mac by default or a server you choose. See [PRD 07](prds/07-enhanced-notes.md).
 - **Search** across titles, notes and transcripts.
+- **Larger notes models** in Mneme's list, for Macs with the memory for them.
 
 The full scope, including what's deliberately left out, is in [mneme-scope.md](mneme-scope.md). Requirements are in [prds/](prds/README.md).
 
