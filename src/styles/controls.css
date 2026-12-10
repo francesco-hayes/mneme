@@ -4,7 +4,7 @@
  * only the look is replaced.
  */
 
-/* A radio button: a ringed circle that fills with the ink when chosen. */
+/* A radio button: a ringed circle that fills with the accent when chosen. */
 input[type="radio"] {
   flex: none;
   width: 16px;
@@ -27,10 +27,10 @@ input[type="radio"]:hover:not(:disabled, :checked) {
 
 /* Filled, with a white dot and the slight top highlight of a pressed-in key. */
 input[type="radio"]:checked {
-  border-color: var(--color-primary);
+  border-color: var(--color-accent);
   background:
-    radial-gradient(circle, var(--color-on-primary) 0 3px, transparent 3.5px),
-    var(--color-primary);
+    radial-gradient(circle, var(--color-on-accent) 0 3px, transparent 3.5px),
+    var(--color-accent);
   box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.25);
 }
 
@@ -74,7 +74,7 @@ input[type="checkbox"][role="switch"]:hover:not(:disabled, :checked) {
 }
 
 input[type="checkbox"][role="switch"]:checked {
-  background: var(--color-switch-on);
+  background: var(--color-accent);
 }
 
 input[type="checkbox"][role="switch"]:checked::before {

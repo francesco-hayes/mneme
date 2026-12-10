@@ -59,7 +59,7 @@ const layout = EditorView.theme({
     verticalAlign: "-0.1em",
     width: "1em",
     height: "1em",
-    accentColor: "var(--color-text)",
+    accentColor: "var(--color-accent)",
     cursor: "pointer",
   },
   ".cm-lp-checkbox:disabled": {
