@@ -12,3 +12,12 @@
 .message {
   margin-top: var(--space-2);
 }
+
+/* One part of a tab, which a route can scroll to. Spaced as sections are. */
+.part {
+  margin-bottom: var(--space-6);
+}
+
+.part:last-child {
+  margin-bottom: 0;
+}

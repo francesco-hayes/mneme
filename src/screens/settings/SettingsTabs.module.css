@@ -1,0 +1,49 @@
+/* The tab bar: the names in a row on a hairline, the chosen one in ink with
+   an accent bar under it. */
+.tabList {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-6);
+  border-bottom: var(--hairline) solid var(--color-separator);
+  scroll-margin-top: var(--space-5);
+}
+
+.tab {
+  position: relative;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius-small) var(--radius-small) 0 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-body);
+  cursor: default;
+  transition: color var(--duration-fast);
+}
+
+.tab:hover {
+  color: var(--color-text);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--color-text);
+}
+
+/* The bar sits on the hairline, covering it under the chosen tab. */
+.tab[aria-selected="true"]::after {
+  position: absolute;
+  right: var(--space-2);
+  bottom: calc(-1 * var(--hairline));
+  left: var(--space-2);
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--color-accent);
+  content: "";
+}
+
+.tab:focus-visible {
+  outline-offset: -3px;
+}

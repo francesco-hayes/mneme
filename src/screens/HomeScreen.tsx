@@ -222,7 +222,10 @@ export function HomeScreen({
   const modelNeeded = (
     <>
       To record a meeting, Mneme needs a transcription model.{" "}
-      <Button variant="link" onClick={() => navigate({ name: "settings" })}>
+      <Button
+        variant="link"
+        onClick={() => navigate({ name: "settings", section: "transcription" })}
+      >
         Download one in Settings
       </Button>
       .

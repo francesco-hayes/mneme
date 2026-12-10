@@ -1,6 +1,5 @@
-/* Where Enhance notes scrolls Settings to. */
-.anchor {
-  scroll-margin-top: var(--space-4);
+/* Notes model, apart from Enhanced notes under it. */
+.notesModel {
   margin-bottom: var(--space-6);
 }
 

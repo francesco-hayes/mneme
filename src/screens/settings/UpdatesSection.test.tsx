@@ -22,7 +22,7 @@ const betas = () => inSection().getByRole("switch", { name: "Include betas" });
 
 async function renderSettings(options: MockOptions = {}) {
   mockApi.mock.reset(options);
-  renderShell({ route: { name: "settings" } });
+  renderShell({ route: { name: "settings", section: "updates" } });
   await advance();
 }
 

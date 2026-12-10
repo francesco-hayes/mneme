@@ -25,6 +25,8 @@ async function openSettings(options: MockOptions = {}) {
   mockApi.mock.reset(options);
   renderShell({ route: { name: "settings" } });
   await advance();
+  fireEvent.click(screen.getByRole("tab", { name: "Notes & AI" }));
+  await advance();
 }
 
 const sources = () =>
