@@ -220,7 +220,7 @@ How Mneme looks and behaves on screen. Settled calls go in the log at the bottom
 - [x] Recording indicator: in-window bar plus a menu bar icon that can start and stop (decided 2026-11-12)
 - [x] Global keyboard shortcut: one global start/stop toggle, rebindable in Settings (decided 2026-11-12)
 - [x] Editor rendering: styled raw Markdown for v1 (decided 2026-11-12); Live Preview since 2026-12-03
-- [x] Visual identity: system accent and placeholder icon for v1; real identity before the open-source release (decided 2026-11-12)
+- [x] Visual identity: system accent and placeholder icon for v1; real identity before the open-source release (decided 2026-11-12); meander icon since 2026-12-10
 - [x] Meeting title: date-time default, editable any time; no prompt (decided 2026-11-12)
 - [x] Default key combination for the global shortcut: none; off until set in Settings (decided 2026-11-12)
 - [x] Transcript pane at stop: stays closed; the Transcript button shows a ready state with the line count (decided 2026-11-12)
@@ -232,6 +232,7 @@ Newest first. Add a row whenever a design call is settled.
 
 | Date | Decision | Rationale |
 | --- | --- | --- |
+| 2026-12-10 | App and menu bar icon: a black Greek-key meander drawn as a square wave on terracotta, mirrored so both ends come back level and the two tall steps around the middle dip outline a Μ. The menu bar icon is the same line; while recording the dip fills solid. Replaces the placeholder waveform bars | Ties the icon to the name (Mneme, the Muse of memory) while still reading as sound. Kept sharp rather than curved on purpose. Drawn by `src-tauri/icons/make_icon.py` and `make_tray_icons.py`. |
 | 2026-11-12 | Global shortcut has no default key combination; it is off until set in Settings | Zero clash risk with other apps; nothing starts a recording by accident. |
 | 2026-11-12 | Transcript pane stays closed at stop; the Transcript button shows a ready state with the line count | Notes keep the full window; the button still confirms the transcript exists. |
 | 2026-11-12 | Home list opens each meeting full window, with a back button; no sidebar in v1 | Editor gets the whole window; matches MVP feature 4; least to build, and a sidebar can be added later. |
