@@ -481,6 +481,10 @@ describe("New meeting", () => {
       content().getByRole("button", { name: "Download one in Settings" }),
     );
     expect(await heading("Settings")).toBeInTheDocument();
+    // On the tab with the models.
+    expect(
+      await screen.findByRole("tab", { name: "Recording", selected: true }),
+    ).toBeInTheDocument();
   });
 
   test("without a model and without meetings, the empty state explains it", async () => {

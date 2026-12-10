@@ -10,12 +10,23 @@ import { createContext, useContext } from "react";
 export type Route =
   | { name: "home" }
   | { name: "meeting"; meetingId: string }
-  /** `section` scrolls Settings to one part of it, as Enhance notes does. */
+  /**
+   * `section` opens Settings on the tab that holds one part of it and scrolls
+   * to that part, as Enhance notes does.
+   */
   | { name: "settings"; section?: SettingsSection }
   | { name: "first-run" };
 
 /** A part of Settings a route can point at. */
-export type SettingsSection = "notes-model";
+export type SettingsSection =
+  | "storage"
+  | "editor"
+  | "appearance"
+  | "transcription"
+  | "microphone"
+  | "shortcut"
+  | "notes-model"
+  | "updates";
 
 export interface Navigation {
   /** The screen being shown. */
