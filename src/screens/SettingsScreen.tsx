@@ -18,20 +18,27 @@ import styles from "./SettingsScreen.module.css";
 
 /**
  * Settings, in four tabs. General: where meetings are saved, spellcheck in
- * the notes, the global shortcut, light or dark. Recording: the transcription
- * models and which one is the default, and the microphone. Notes & AI: the
- * notes model that enhances notes. Updates. Everything is saved as it is
+ * the notes, light or dark. Recording: the transcription models and which one
+ * is the default, the microphone, and the global shortcut. Notes & AI: the
+ * notes model that enhances notes. Updates. It opens on the tab last open,
+ * unless a route points it at a part of another. Everything is saved as it is
  * changed. The models, settings and downloads live in the model library, so
  * the screen shows a download exactly where it stands each time it is opened.
  */
 export function SettingsScreen({
   section,
+  lastTab = "general",
+  onTabChange,
 }: {
   /**
    * The part to open the tab of, scroll to and explain, when another screen
    * sent the user there.
    */
   section?: SettingsSection;
+  /** The tab to open on when no `section` is given: the one last open. */
+  lastTab?: SettingsTab;
+  /** Told each time another tab is opened, to remember it. */
+  onTabChange?: (tab: SettingsTab) => void;
 } = {}) {
   const library = useModelLibrary();
   const { load } = library;
@@ -52,7 +59,12 @@ export function SettingsScreen({
       ) : library.settings === null ? (
         <p className={cx(styles.loading, "appears-late")}>Loading settings…</p>
       ) : (
-        <SettingsContent settings={library.settings} section={section} />
+        <SettingsContent
+          settings={library.settings}
+          section={section}
+          lastTab={lastTab}
+          onTabChange={onTabChange}
+        />
       )}
     </Screen>
   );
@@ -61,9 +73,13 @@ export function SettingsScreen({
 function SettingsContent({
   settings,
   section,
+  lastTab,
+  onTabChange,
 }: {
   settings: Settings;
   section?: SettingsSection;
+  lastTab: SettingsTab;
+  onTabChange?: (tab: SettingsTab) => void;
 }) {
   const defaultModel = useSettingSaver(
     "defaultModelId",
@@ -80,8 +96,12 @@ function SettingsContent({
   const spellcheckLabel = useId();
 
   const [tab, setTab] = useState<SettingsTab>(() =>
-    section === undefined ? "general" : tabOf(section),
+    section === undefined ? lastTab : tabOf(section),
   );
+  function open(next: SettingsTab) {
+    setTab(next);
+    onTabChange?.(next);
+  }
   // Another screen can point Settings at a part of it while it is open: show
   // that part's tab.
   const [pointedAt, setPointedAt] = useState(section);
@@ -89,6 +109,10 @@ function SettingsContent({
     setPointedAt(section);
     if (section !== undefined) setTab(tabOf(section));
   }
+  // A tab a route opened is the one to come back to, too.
+  useEffect(() => {
+    if (section !== undefined) onTabChange?.(tabOf(section));
+  }, [section, onTabChange]);
 
   // Then bring the part into sight, now that its tab is on screen.
   useEffect(() => {
@@ -101,14 +125,20 @@ function SettingsContent({
   return (
     <SettingsTabs
       selected={tab}
-      onSelect={setTab}
+      onSelect={open}
       panels={{
         general: (
           <>
-            <Part id="notes">
-              <Section title="Notes">
+            <Part id="storage">
+              <Section title="Storage">
                 <Group>
                   <MeetingsFolderRow folder={meetingsFolder} />
+                </Group>
+              </Section>
+            </Part>
+            <Part id="editor">
+              <Section title="Editor">
+                <Group>
                   <GroupRow
                     label="Check spelling"
                     labelId={spellcheckLabel}
@@ -135,6 +165,19 @@ function SettingsContent({
                 </Group>
               </Section>
             </Part>
+            <Part id="appearance">
+              <AppearanceSection />
+            </Part>
+          </>
+        ),
+        recording: (
+          <>
+            <Part id="transcription">
+              <ModelsSection defaultModel={defaultModel} />
+            </Part>
+            <Part id="microphone">
+              <MicrophoneSection microphone={microphone} />
+            </Part>
             <Part id="shortcut">
               <Section title="Shortcut">
                 <Group>
@@ -151,19 +194,6 @@ function SettingsContent({
                   </GroupRow>
                 </Group>
               </Section>
-            </Part>
-            <Part id="appearance">
-              <AppearanceSection />
-            </Part>
-          </>
-        ),
-        recording: (
-          <>
-            <Part id="transcription">
-              <ModelsSection defaultModel={defaultModel} />
-            </Part>
-            <Part id="microphone">
-              <MicrophoneSection microphone={microphone} />
             </Part>
           </>
         ),

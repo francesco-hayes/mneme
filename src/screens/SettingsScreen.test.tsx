@@ -477,7 +477,8 @@ describe("with the mock's timers", () => {
       expect(screen.queryByRole("progressbar")).toBeNull();
       await advance(5 * 150);
 
-      await clickSettings();
+      // Settings opens again on Recording, where it was left.
+      await click("Settings");
       // Further along than when it was left, not started over, and in sight
       // without opening the menu.
       expect(screen.getByText("244 MB of 488 MB")).toBeVisible();
@@ -490,7 +491,8 @@ describe("with the mock's timers", () => {
       // And it can finish while the user is elsewhere.
       await click("Back");
       await advance(10 * 150 + VERIFY_MS);
-      await clickSettings();
+      // Settings opens again on Recording, where it was left.
+      await click("Settings");
       expect(screen.queryByRole("progressbar")).toBeNull();
       await openMenu();
       expect(names(installedList())).toEqual([
@@ -511,7 +513,8 @@ describe("with the mock's timers", () => {
 
       await click("Back");
       await advance(1000);
-      await clickSettings();
+      // Settings opens again on Recording, where it was left.
+      await click("Settings");
       expect(screen.getByText("Cancelling…")).toBeVisible();
       expect(button("Cancel downloading Small (English)")).toBeDisabled();
     });
@@ -1003,7 +1006,7 @@ describe("global shortcut", () => {
   const savedShortcut = async () => (await savedSettings()).globalShortcut;
 
   test("is None until one is set", async () => {
-    renderSettings();
+    renderSettings(undefined, "shortcut");
 
     expect(await field()).toHaveTextContent("None");
     expect(await field()).toHaveAccessibleName("Global shortcut: None");
@@ -1013,7 +1016,7 @@ describe("global shortcut", () => {
 
   test("click, press a combination, and it is saved and shown in Mac symbols", async () => {
     const user = userEvent.setup();
-    renderSettings();
+    renderSettings(undefined, "shortcut");
 
     await user.click(await field());
     expect(await field()).toHaveTextContent("Type shortcut");
@@ -1041,7 +1044,7 @@ describe("global shortcut", () => {
 
   test("the field can be started from the keyboard, and records what is pressed next", async () => {
     const user = userEvent.setup();
-    renderSettings();
+    renderSettings(undefined, "shortcut");
     (await field()).focus();
 
     await user.keyboard("{Enter}");
@@ -1056,7 +1059,7 @@ describe("global shortcut", () => {
 
   test("Clear removes the shortcut", async () => {
     const user = userEvent.setup();
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     expect(await field()).toHaveTextContent("⌥F5");
 
     await user.click(clearButton()!);
@@ -1070,7 +1073,7 @@ describe("global shortcut", () => {
   test("a key without a modifier is not accepted, and says why", async () => {
     const user = userEvent.setup();
     const updateSettings = vi.spyOn(mockApi, "updateSettings");
-    renderSettings();
+    renderSettings(undefined, "shortcut");
     await user.click(await field());
 
     await user.keyboard("r");
@@ -1101,7 +1104,7 @@ describe("global shortcut", () => {
   test("Escape stops recording and keeps what was set", async () => {
     const user = userEvent.setup();
     const updateSettings = vi.spyOn(mockApi, "updateSettings");
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
 
     await user.click(await field());
     expect(clearButton()).toBeNull();
@@ -1119,7 +1122,7 @@ describe("global shortcut", () => {
   test("Tab is left alone: the focus moves on and recording stops", async () => {
     const user = userEvent.setup();
     const updateSettings = vi.spyOn(mockApi, "updateSettings");
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     await user.click(await field());
 
     // The key is not taken from the browser...
@@ -1141,7 +1144,7 @@ describe("global shortcut", () => {
 
   test("a shortcut the backend refuses is said in place, and the previous one comes back", async () => {
     const user = userEvent.setup();
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     await user.click(await field());
     mockApi.mock.failNext(
       "updateSettings",
@@ -1169,7 +1172,7 @@ describe("global shortcut", () => {
 
   test("a failed Clear keeps the shortcut", async () => {
     const user = userEvent.setup();
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     await field();
     mockApi.mock.failNext("updateSettings", "The settings file is locked.");
 
@@ -1185,7 +1188,7 @@ describe("global shortcut", () => {
   test("pressing the shortcut that is already set saves nothing", async () => {
     const user = userEvent.setup();
     const updateSettings = vi.spyOn(mockApi, "updateSettings");
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     await user.click(await field());
 
     await user.keyboard("{Alt>}[F5]{/Alt}");
@@ -1196,7 +1199,10 @@ describe("global shortcut", () => {
   });
 
   test("a saved shortcut it cannot read is shown as it is", async () => {
-    renderSettings({ settings: { globalShortcut: "Hyper+MediaPlayPause" } });
+    renderSettings(
+      { settings: { globalShortcut: "Hyper+MediaPlayPause" } },
+      "shortcut",
+    );
     expect(await field()).toHaveTextContent("Hyper+MediaPlayPause");
   });
 });
@@ -1234,11 +1240,16 @@ describe("tabs", () => {
     ]);
     expect(tab("General")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel", { name: "General" })).toBeVisible();
-    for (const name of ["Notes", "Shortcut", "Appearance"]) {
+    for (const name of ["Storage", "Editor", "Appearance"]) {
       expect(sectionHeading(name)).toBeVisible();
     }
     // The other tabs' sections are not shown.
-    for (const name of ["Transcription", "Microphone", "Notes model"]) {
+    for (const name of [
+      "Transcription",
+      "Microphone",
+      "Shortcut",
+      "Notes model",
+    ]) {
       expect(sectionHeading(name)).toBeNull();
     }
   });
@@ -1253,7 +1264,8 @@ describe("tabs", () => {
     expect(tab("General")).toHaveAttribute("aria-selected", "false");
     expect(sectionHeading("Transcription")).toBeVisible();
     expect(sectionHeading("Microphone")).toBeVisible();
-    expect(sectionHeading("Notes")).toBeNull();
+    expect(sectionHeading("Shortcut")).toBeVisible();
+    expect(sectionHeading("Storage")).toBeNull();
   });
 
   test("only the chosen tab is in the Tab order; the arrow keys, Home and End move between tabs", async () => {
@@ -1301,7 +1313,9 @@ describe("tabs", () => {
   test.each([
     ["transcription", "Recording", "Transcription"],
     ["microphone", "Recording", "Microphone"],
-    ["shortcut", "General", "Shortcut"],
+    ["storage", "General", "Storage"],
+    ["editor", "General", "Editor"],
+    ["shortcut", "Recording", "Shortcut"],
     ["notes-model", "Notes & AI", "Notes model"],
     ["updates", "Updates", "Updates"],
   ] as const)(
@@ -1323,6 +1337,36 @@ describe("tabs", () => {
       delete Element.prototype.scrollIntoView;
     },
   );
+
+  test("Settings opens again on the tab it was left on", async () => {
+    const user = userEvent.setup();
+    renderShell();
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    await user.click(await screen.findByRole("tab", { name: "Updates" }));
+
+    await user.click(screen.getByRole("button", { name: "All meetings" }));
+    await screen.findByRole("heading", { name: "Meetings" });
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+
+    expect(
+      await screen.findByRole("tab", { name: "Updates", selected: true }),
+    ).toBeVisible();
+    expect(sectionHeading("Updates")).toBeVisible();
+  });
+
+  test("a tab a route opened is the one Settings opens on next", async () => {
+    const user = userEvent.setup();
+    renderShell({ route: { name: "settings", section: "microphone" } });
+    await screen.findByRole("tab", { name: "Recording", selected: true });
+
+    await user.click(screen.getByRole("button", { name: "All meetings" }));
+    await screen.findByRole("heading", { name: "Meetings" });
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+
+    expect(
+      await screen.findByRole("tab", { name: "Recording", selected: true }),
+    ).toBeVisible();
+  });
 
   test("a half-filled field is still there on coming back to its tab", async () => {
     const user = userEvent.setup();

@@ -13,11 +13,12 @@ export const TABS = [
 export type SettingsTab = (typeof TABS)[number]["id"];
 
 const TAB_OF: Record<SettingsSection, SettingsTab> = {
-  notes: "general",
-  shortcut: "general",
+  storage: "general",
+  editor: "general",
   appearance: "general",
   transcription: "recording",
   microphone: "recording",
+  shortcut: "recording",
   "notes-model": "notes-ai",
   updates: "updates",
 };

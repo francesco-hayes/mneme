@@ -13,7 +13,8 @@ export interface SettingsTabsProps {
  * The tab bar over Settings and the panel of the chosen tab. Every panel stays
  * mounted, hidden when it is not chosen, so a half-filled field or an open
  * question is still there on coming back to its tab. The arrow keys, Home and
- * End move between the tabs and open the one they land on.
+ * End move between the tabs and open the one they land on. The bar stays
+ * pinned at the top while the panel under it scrolls.
  */
 export function SettingsTabs({
   selected,
@@ -26,9 +27,12 @@ export function SettingsTabs({
   const panelId = (tab: SettingsTab) => `${id}-panel-${tab}`;
 
   function select(tab: SettingsTab) {
+    if (tab === selected) return;
     onSelect(tab);
     // A tab opens at its top, not as far down as the last one was scrolled.
-    list.current?.scrollIntoView?.({ block: "nearest" });
+    // The bar stays pinned, so it is the screen's scrolling area that goes
+    // back to the top.
+    list.current?.closest("main")?.scrollTo?.({ top: 0 });
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {

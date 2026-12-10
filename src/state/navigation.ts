@@ -19,12 +19,13 @@ export type Route =
 
 /** A part of Settings a route can point at. */
 export type SettingsSection =
+  | "storage"
+  | "editor"
+  | "appearance"
   | "transcription"
   | "microphone"
-  | "notes"
-  | "notes-model"
   | "shortcut"
-  | "appearance"
+  | "notes-model"
   | "updates";
 
 export interface Navigation {

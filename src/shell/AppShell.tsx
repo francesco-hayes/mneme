@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SettingsInSidebarContext } from "../components";
 import { api } from "../lib/api";
 import { FirstRunScreen } from "../screens/FirstRunScreen";
 import { HomeScreen } from "../screens/HomeScreen";
 import { MeetingScreen } from "../screens/MeetingScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
+import type { SettingsTab } from "../screens/settings/tabs";
 import {
   type Navigation,
   type Route,
@@ -16,7 +17,16 @@ import { RecordingErrorNotice } from "./RecordingErrorNotice";
 import { Sidebar } from "./Sidebar";
 import { UpdateNotice } from "./UpdateNotice";
 
-function CurrentScreen({ route }: { route: Route }) {
+function CurrentScreen({
+  route,
+  settingsTab,
+  onSettingsTab,
+}: {
+  route: Route;
+  /** The Settings tab last open, for Settings to open on again. */
+  settingsTab: SettingsTab;
+  onSettingsTab: (tab: SettingsTab) => void;
+}) {
   switch (route.name) {
     case "home":
       return <HomeScreen />;
@@ -26,7 +36,13 @@ function CurrentScreen({ route }: { route: Route }) {
         <MeetingScreen key={route.meetingId} meetingId={route.meetingId} />
       );
     case "settings":
-      return <SettingsScreen section={route.section} />;
+      return (
+        <SettingsScreen
+          section={route.section}
+          lastTab={settingsTab}
+          onTabChange={onSettingsTab}
+        />
+      );
     case "first-run":
       return <FirstRunScreen />;
   }
@@ -63,12 +79,19 @@ export function AppShell() {
   const navigation = useNavigation();
   const { route } = navigation;
   useOpenMeetingRequests(navigation);
+  // Kept here, above Settings, so Settings opens on the tab it was left on:
+  // a download started on Recording is still in sight on coming back.
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
 
   const withSidebar = route.name !== "first-run";
   const main = (
     <div className={styles.app}>
       <div className={styles.screenArea}>
-        <CurrentScreen route={route} />
+        <CurrentScreen
+          route={route}
+          settingsTab={settingsTab}
+          onSettingsTab={setSettingsTab}
+        />
       </div>
       {/* Not on First run: the question waits until Mneme is set up. */}
       {withSidebar && <UpdateNotice />}

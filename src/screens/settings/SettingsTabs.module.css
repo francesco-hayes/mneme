@@ -1,11 +1,19 @@
 /* The tab bar: the names in a row on a hairline, the chosen one in ink with
-   an accent bar under it. */
+   an accent bar under it. Pinned to the top of the screen's scrolling area,
+   on the content's own white, so the panel scrolls away under it. The padding
+   on top gives it room off the top bar once pinned; the negative margin keeps
+   it where it was before scrolling. */
 .tabList {
+  position: sticky;
+  z-index: 1;
+  top: 0;
   display: flex;
   gap: var(--space-1);
+  margin-top: calc(-1 * var(--space-2));
   margin-bottom: var(--space-6);
+  padding-top: var(--space-2);
   border-bottom: var(--hairline) solid var(--color-separator);
-  scroll-margin-top: var(--space-5);
+  background: var(--color-bg);
 }
 
 .tab {
