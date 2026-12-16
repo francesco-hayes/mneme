@@ -155,6 +155,34 @@ describe("the list", () => {
     expect(within(list()).getAllByText("Interrupted")).toHaveLength(1);
   });
 
+  test("a meeting another Mac is recording says whose, not interrupted", async () => {
+    resetMock({
+      meetings: [
+        ...MEETINGS,
+        meeting({
+          id: "studio",
+          title: "Customer call",
+          startedAt: "2026-11-12T19:40:00Z",
+          durationSecs: null,
+          status: "interrupted",
+          recordingOn: {
+            name: "Mac Studio",
+            lastSeen: "2026-11-12T19:59:40Z",
+            stale: false,
+          },
+        }),
+      ],
+    });
+    renderHome();
+    await findList();
+
+    const studio = within(row(/^Customer call/));
+    expect(studio.getByText("Recording on Mac Studio")).toBeVisible();
+    expect(studio.queryByText("Interrupted")).toBeNull();
+    // The meeting that really was interrupted still says so.
+    expect(within(list()).getAllByText("Interrupted")).toHaveLength(1);
+  });
+
   test("a meeting being recorded shows that it is live, with no duration", async () => {
     await mockApi.startMeeting();
     renderHome();

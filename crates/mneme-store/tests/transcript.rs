@@ -223,9 +223,9 @@ fn finalize_sorts_lines_that_arrived_out_of_order() {
     let transcript = store.transcript(&meeting.id).unwrap();
     assert_eq!(transcript.last_timestamp_ms(), stats.last_timestamp_ms);
     assert!(transcript.lines.is_sorted_by_key(|line| line.timestamp_ms));
-    // Only the three files of a meeting are left: no temp file.
+    // Only the four files of a recording meeting are left: no temp file.
     let names = names_in(&meeting.folder);
-    assert_eq!(names.len(), 3, "{names:?}");
+    assert_eq!(names.len(), 4, "{names:?}");
     assert!(!names.iter().any(|name| is_temp_file_name(name)));
 }
 
@@ -1005,5 +1005,5 @@ fn two_writers_on_one_transcript_never_tear_or_lose_a_line() {
             .collect();
         assert_eq!(numbers, (0..EACH).collect::<Vec<_>>(), "{speaker}");
     }
-    assert_eq!(names_in(&meeting.folder).len(), 3);
+    assert_eq!(names_in(&meeting.folder).len(), 4);
 }

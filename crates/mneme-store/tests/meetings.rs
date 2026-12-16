@@ -123,7 +123,12 @@ fn create_makes_the_folder_and_its_three_files() {
     assert_eq!(meeting.folder, store.root().join("2026-10-27 1430 Meeting"));
     assert_eq!(
         names_in(&meeting.folder),
-        ["notes-timeline.jsonl", "notes.md", "transcript.md"]
+        [
+            ".recording",
+            "notes-timeline.jsonl",
+            "notes.md",
+            "transcript.md"
+        ]
     );
     assert_eq!(fs::read(meeting.transcript_path()).unwrap(), b"");
     assert_eq!(fs::read(meeting.timeline_path()).unwrap(), b"");
@@ -349,7 +354,12 @@ fn creates_in_the_same_minute_get_numbered_folders() {
         assert_eq!(meeting.folder.parent().unwrap(), store.root());
         assert_eq!(
             names_in(&meeting.folder),
-            ["notes-timeline.jsonl", "notes.md", "transcript.md"]
+            [
+                ".recording",
+                "notes-timeline.jsonl",
+                "notes.md",
+                "transcript.md"
+            ]
         );
         assert_eq!(fs::read(meeting.transcript_path()).unwrap(), b"");
         assert_eq!(fs::read(meeting.timeline_path()).unwrap(), b"");
@@ -503,7 +513,7 @@ fn a_name_taken_in_other_capitals_counts_as_taken_where_the_disk_says_so() {
     assert_eq!(folder_name(&meeting), expected);
     assert_eq!(names_in(store.root()).len(), 2);
     assert!(names_in(&shouting).is_empty());
-    assert_eq!(names_in(&meeting.folder).len(), 3);
+    assert_eq!(names_in(&meeting.folder).len(), 4);
 }
 
 #[test]
@@ -1575,7 +1585,12 @@ fn assert_same_minute_meetings_are_whole_and_distinct(
         assert_eq!(meeting.title, "Meeting, Oct 27 2:30 PM");
         assert_eq!(
             names_in(&meeting.folder),
-            ["notes-timeline.jsonl", "notes.md", "transcript.md"]
+            [
+                ".recording",
+                "notes-timeline.jsonl",
+                "notes.md",
+                "transcript.md"
+            ]
         );
         // The folder holds this meeting's id and nobody else's.
         assert!(notes(meeting).contains(&format!("\nid: {}\n", meeting.id)));

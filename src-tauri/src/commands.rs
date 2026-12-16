@@ -97,6 +97,14 @@ pub async fn delete_meeting(state: State<'_, AppState>, id: String) -> CommandRe
 }
 
 #[tauri::command]
+pub async fn mark_interrupted(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<dto::Meeting> {
+    run(state, move |core| core.mark_interrupted(&id)).await
+}
+
+#[tauri::command]
 pub async fn move_meeting(
     state: State<'_, AppState>,
     id: String,

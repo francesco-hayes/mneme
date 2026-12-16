@@ -276,10 +276,13 @@ impl Store {
     ///
     /// The writer holds no borrow of the store and is `Send`. See
     /// [`TranscriptWriter`] for what it guarantees. Fails with
-    /// [`Error::MeetingNotFound`] if no folder has this id.
+    /// [`Error::MeetingNotFound`] if no folder has this id, and with
+    /// [`Error::RecordingElsewhere`] if another Mac is recording it.
     pub fn transcript_writer(&self, id: &MeetingId) -> Result<TranscriptWriter> {
         let _guard = self.lock();
-        let path = self.find_folder(id)?.join(TRANSCRIPT_FILE);
+        let folder = self.find_folder(id)?;
+        self.refuse_elsewhere_in(&folder)?;
+        let path = folder.join(TRANSCRIPT_FILE);
         let file = open_for_append(&path)?;
         Ok(TranscriptWriter {
             root: self.root().to_owned(),
@@ -292,10 +295,13 @@ impl Store {
 
     /// Sorts a meeting's transcript without a writer, exactly as
     /// [`TranscriptWriter::finalize`] does. For a transcript that a crash
-    /// left unsorted. A missing transcript file is left missing.
+    /// left unsorted. A missing transcript file is left missing. Refused
+    /// with [`Error::RecordingElsewhere`] while another Mac records it.
     pub fn finalize_transcript(&self, id: &MeetingId) -> Result<TranscriptStats> {
         let _guard = self.lock();
-        finalize_file(&self.find_folder(id)?.join(TRANSCRIPT_FILE))
+        let folder = self.find_folder(id)?;
+        self.refuse_elsewhere_in(&folder)?;
+        finalize_file(&folder.join(TRANSCRIPT_FILE))
     }
 
     /// Reads a meeting's transcript. Lines are in file order; see

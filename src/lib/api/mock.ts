@@ -43,6 +43,7 @@ import {
   seedMeetings,
   seedMeetingsEnhanced,
   seedMeetingsInFolders,
+  seedMeetingsOnAnotherMac,
   seedMeetingsWithLongTranscript,
 } from "./mockSeed";
 import type {
@@ -61,6 +62,7 @@ import type {
   Permission,
   Permissions,
   RecordingError,
+  RecordingOn,
   RecordingState,
   Settings,
   TranscriptLine,
@@ -68,6 +70,12 @@ import type {
   UpdateInstall,
   UpdateStatus,
 } from "./types";
+
+/** Seconds in a transcript timestamp, `hh:mm:ss`. */
+function secondsOf(timestamp: string): number {
+  const [h = 0, m = 0, sec = 0] = timestamp.split(":").map(Number);
+  return h * 3600 + m * 60 + sec;
+}
 
 /** The folder `chooseMeetingsFolder` picks unless told otherwise. Made up. */
 export const MOCK_MEETINGS_FOLDER = "/Users/you/Notes/Meetings";
@@ -294,6 +302,12 @@ export const mockScenarios = {
     meetings: (now) => seedMeetingsEnhanced(now),
     settings: { notesSource: MOCK_LAN_SERVER },
   },
+  /**
+   * A meetings folder synced with two other Macs (issue 058): one meeting
+   * the Mac Studio is recording now, one the MacBook Air stopped answering
+   * for two hours ago.
+   */
+  "other-mac": { meetings: (now) => seedMeetingsOnAnotherMac(now) },
   /** Not asked yet whether to check for updates: the question shows. */
   "update-question": { settings: { updateChecks: null } },
   /** The automatic check is on and found a newer version at launch. */
@@ -351,6 +365,8 @@ interface MeetingRecord {
   /** The collection (folder of meetings) it is in, or null. */
   collection: string | null;
   enhanced: EnhancedRecord | null;
+  /** Another Mac is recording it: read-only here (issue 058). */
+  recordingOn: RecordingOn | null;
 }
 
 /** A meeting's `enhanced.md`, as the mock keeps it. */
@@ -534,6 +550,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
       transcript: seed.transcript.map((line) => ({ ...line })),
       folderName: meetingFolderName(seed.startedAt, seed.title, titleEdited),
       collection: seed.collection ?? null,
+      recordingOn: seed.recordingOn ? { ...seed.recordingOn } : null,
     };
   }
 
@@ -750,7 +767,17 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
       status: meeting.status,
       collection: meeting.collection,
       hasEnhanced: meeting.enhanced !== null,
+      recordingOn: meeting.recordingOn ? { ...meeting.recordingOn } : null,
     };
+  }
+
+  /** Throws as the backend does for a meeting another Mac is recording. */
+  function refuseElsewhere(meeting: MeetingRecord) {
+    if (meeting.recordingOn === null) return;
+    const mac = meeting.recordingOn.name || "another Mac";
+    throw new Error(
+      `This meeting is being recorded on ${mac}. It can be changed here once that Mac stops recording.`,
+    );
   }
 
   /** Where a meeting's enhanced notes stand, leaving a running enhancement aside. */
@@ -800,6 +827,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
         .join("/"),
       enhanced:
         run?.meetingId === meeting.id ? "running" : storedStatus(meeting),
+      readOnly: meeting.recordingOn !== null,
     };
   }
 
@@ -938,6 +966,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
   ): string | null {
     if (
       meeting.status === "recording" ||
+      meeting.recordingOn !== null ||
       recording.status !== "idle" ||
       recording.starting
     ) {
@@ -1234,6 +1263,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     saveNotes: (id, notes) =>
       call("saveNotes", () => {
         const meeting = record(id);
+        refuseElsewhere(meeting);
         // The title follows the first heading, as the backend's does.
         const follows =
           !meeting.titleEdited || headingTitle(meeting.notes) === meeting.title;
@@ -1264,6 +1294,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
     renameMeeting: (id, title) =>
       call("renameMeeting", () => {
         const meeting = record(id);
+        refuseElsewhere(meeting);
         const trimmed = title.trim();
         if (trimmed === "") throw new Error("The title cannot be empty.");
 
@@ -1290,7 +1321,7 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
 
     deleteMeeting: (id) =>
       call("deleteMeeting", () => {
-        record(id);
+        refuseElsewhere(record(id));
         if (recording.status !== "idle" && recording.meetingId === id) {
           throw new Error(
             "This meeting is being recorded. Stop the recording before deleting it.",
@@ -1299,9 +1330,34 @@ export function createMockApi(initialOptions: MockOptions = {}): MockApi {
         meetings.delete(id);
       }),
 
+    markInterrupted: (id) =>
+      call("markInterrupted", () => {
+        const meeting = record(id);
+        if (recording.status !== "idle" && recording.meetingId === id) {
+          throw new Error("This meeting is being recorded on this Mac.");
+        }
+        const on = meeting.recordingOn;
+        if (on === null) {
+          throw new Error("This meeting is no longer being recorded.");
+        }
+        if (!on.stale) {
+          const mac = on.name || "the other Mac";
+          throw new Error(
+            `${mac} was still recording this meeting less than five minutes ago. Try again once it has been quiet for five minutes.`,
+          );
+        }
+        // What recovery does: the last transcript timestamp is the duration.
+        const last = meeting.transcript.at(-1);
+        meeting.durationSecs = last ? secondsOf(last.t) : 0;
+        meeting.status = "interrupted";
+        meeting.recordingOn = null;
+        return toMeeting(meeting);
+      }),
+
     moveMeeting: (id, collection) =>
       call("moveMeeting", () => {
         const meeting = record(id);
+        refuseElsewhere(meeting);
         if (collection !== null) requireCollection(collection);
         if (meeting.collection === collection) return toSummary(meeting);
         if (recording.status !== "idle" && recording.meetingId === id) {

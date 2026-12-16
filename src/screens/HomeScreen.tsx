@@ -516,6 +516,13 @@ function MeetingRow({
               <span className={styles.liveDot} aria-hidden="true" />
               Recording
             </span>
+          ) : meeting.recordingOn ? (
+            <span
+              className={styles.elsewhere}
+              title="Another Mac on this meetings folder is recording it. It can be read here, and changed once that Mac stops."
+            >
+              Recording on {meeting.recordingOn.name || "another Mac"}
+            </span>
           ) : (
             (formatDuration(meeting.durationSecs, dates.locale) ?? undefined)
           )
@@ -606,7 +613,8 @@ function MeetingDetail({
       </time>,
     );
   }
-  if (meeting.status === "interrupted") {
+  // Another Mac's recording reads `interrupted` too; the row says whose it is.
+  if (meeting.status === "interrupted" && !meeting.recordingOn) {
     parts.push(
       <span
         key="interrupted"

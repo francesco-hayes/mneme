@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  formatAgo,
   formatBytes,
   formatDuration,
   formatElapsed,
@@ -149,5 +150,23 @@ describe("formatBytes", () => {
 
   test("uses the locale's decimal mark", () => {
     expect(formatBytes(1_533_763_059, "de-DE")).toBe("1,53 GB");
+  });
+});
+
+describe("formatAgo", () => {
+  const now = new Date("2026-12-16T12:00:00Z");
+
+  test("says how long ago, in the duration's units", () => {
+    expect(formatAgo("2026-12-16T11:59:30Z", now, "en-US")).toBe("just now");
+    expect(formatAgo("2026-12-16T11:55:00Z", now, "en-US")).toBe("5 min ago");
+    expect(formatAgo("2026-12-16T10:00:00Z", now, "en-US")).toBe("2 hr ago");
+    expect(formatAgo("2026-12-16T10:55:00Z", now, "en-US")).toBe(
+      "1 hr 5 min ago",
+    );
+  });
+
+  test("a time ahead of this clock is just now, and nonsense is null", () => {
+    expect(formatAgo("2026-12-16T12:10:00Z", now, "en-US")).toBe("just now");
+    expect(formatAgo("yesterday", now, "en-US")).toBeNull();
   });
 });

@@ -155,6 +155,24 @@ export function formatDuration(
   return rest === 0 ? hours : `${hours} ${unit(rest, "minute", locale)}`;
 }
 
+/**
+ * How long ago a moment was, for "last heard from": `just now` under a
+ * minute, then `5 min ago`, `2 hr ago`, `1 hr 5 min ago`. A moment in the
+ * future (another Mac's clock is ahead) is `just now`. Null for a date that
+ * cannot be read.
+ */
+export function formatAgo(
+  at: string,
+  now: Date,
+  locale?: string,
+): string | null {
+  const time = new Date(at).getTime();
+  if (Number.isNaN(time)) return null;
+  const secs = (now.getTime() - time) / 1000;
+  if (secs < 60) return "just now";
+  return `${formatDuration(secs, locale)} ago`;
+}
+
 const countFormats = new Map<string | undefined, Intl.NumberFormat>();
 
 /**
