@@ -52,7 +52,8 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 - While a meeting records, its folder holds a hidden `.recording` file: `{"device":"<id>","name":"<computer name>","seen":"<time with UTC offset>"}`. It is written through the safe write at start, rewritten every 30 seconds while recording, and deleted at stop. Frontmatter is not touched for this, so the provider is not given a new `notes.md` every 30 seconds.
 - A meeting is recording **on this Mac** when its status is `recording` and its marker names this device, or it has no marker (a meeting from an older version, or one whose marker was lost).
 - Launch recovery (PRD 04) applies only to meetings recording on this Mac. A meeting recording on another Mac is never changed by this one: no status change, no transcript sort, no rename, no enhancement, and its notes open read-only.
-- Home and the meeting show it as "Recording on MacBook Air". Once its marker is older than five minutes it reads "Recording on MacBook Air, last seen 2 hours ago" and offers **Mark as interrupted**, which asks first and then runs the usual recovery here. Nothing marks it interrupted by itself: a Mac that is asleep or offline looks the same as one that crashed.
+- Home and the meeting show it as "Recording on MacBook Air". Once its marker is older than five minutes it reads "Recording on MacBook Air, last seen 2 hours ago" and offers **Mark as interrupted**. It asks first ("Only do this if MacBook Air is not still recording.") and then runs the usual recovery here. Nothing marks it interrupted by itself: a Mac that is asleep, offline or slow to sync looks the same as one that crashed, and only the user knows which (decided 2026-12-16).
+- Transcript lines the recording Mac wrote but never synced are not lost: when it next syncs, the provider keeps both versions of `transcript.md`, and the meeting offers them as two versions (see "Two versions of a file").
 - A Mac that relaunches and finds its own recording already marked interrupted by another Mac leaves it as it is.
 
 ### Never overwriting a newer file
@@ -136,8 +137,8 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 | Decision | Default in this draft |
 | --- | --- |
 | Encryption | Decided 2026-12-16: not encrypted, for now. Files stay plain Markdown so they work on a phone, the web and in AI chat apps that connect to a provider. Settings points iCloud users at Advanced Data Protection; anyone wanting more can put the folder in a Cryptomator vault, which Mneme sees as an ordinary folder. An encrypted option may come later |
-| Another Mac's recording that has gone quiet | Shown with "last seen"; **Mark as interrupted** offered after five minutes; never automatic |
-| How long before a recording counts as quiet | Five minutes, with the marker rewritten every 30 seconds |
+| Another Mac's recording that has gone quiet | Decided 2026-12-16: shown with "last seen"; **Mark as interrupted**, confirmed by the user, offered after five minutes; never automatic |
+| How long before a recording counts as quiet | Decided 2026-12-16: five minutes, with the marker rewritten every 30 seconds |
 | Where unsaved edits go when the file changed elsewhere | A `notes (edited on <Mac> <time>).md` beside it, and the two-versions banner |
 | Settings and models | Decided 2026-12-16: per Mac, not synced |
 | Which providers are tested by hand before release | iCloud Drive and Dropbox; the rest from the spike's notes |
