@@ -1,6 +1,6 @@
 # PRD 08: Meetings on more than one Mac
 
-Lets one person keep their meetings in a folder that iCloud Drive, Dropbox, Google Drive, OneDrive or Syncthing keeps in step between their Macs, so they can move to another Mac and find every meeting there. Closes the open decision "A meetings folder synced from another Mac" in [known-gaps.md](../docs/known-gaps.md). Proposed issues: 050–057.
+Lets one person keep their meetings in a folder that iCloud Drive, Dropbox, Google Drive, OneDrive or Syncthing keeps in step between their Macs, so they can move to another Mac and find every meeting there. Closes the open decision "A meetings folder synced from another Mac" in [known-gaps.md](../docs/known-gaps.md). Proposed issues: 057–064 (renumbered on 2026-12-16: 049–056 went to work that shipped first).
 
 Status: draft, 2026-12-07.
 
@@ -71,7 +71,7 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 
 ### Two versions of a file
 
-- A meeting folder can hold, beside `notes.md`, `transcript.md` and `enhanced.md`, other copies of them: Mneme's own `(edited on …)` files, and the copies providers make. The patterns for each provider live in one list in `mneme-store`, with a test for each, filled in by the spike (issue 050). Expected forms include `notes 2.md`, `notes (Name's conflicted copy 2026-12-07).md`, `notes-MacBook-Air.md` and `notes.sync-conflict-20261207-093012-ABCDEFG.md`.
+- A meeting folder can hold, beside `notes.md`, `transcript.md` and `enhanced.md`, other copies of them: Mneme's own `(edited on …)` files, and the copies providers make. The patterns for each provider live in one list in `mneme-store`, with a test for each, filled in by the spike (issue 057). Expected forms include `notes 2.md`, `notes (Name's conflicted copy 2026-12-07).md`, `notes-MacBook-Air.md` and `notes.sync-conflict-20261207-093012-ABCDEFG.md`.
 - The scan reports a count of such copies for each meeting; Home marks the meeting.
 - In the meeting, a banner says "There is another version of these notes, from MacBook Air, Dec 7 9:30 AM" (from the file name where it has one, else its modified time), with **Compare**, **Use that version** (it replaces the current file, which goes to the Trash) and **Keep this version** (the copy goes to the Trash). Nothing is merged. Copies of `transcript.md` get the same choice.
 - A copy that is not one of these patterns is left alone, as today.
@@ -91,7 +91,7 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 
 ### Saying where meetings go
 
-- Settings, under "Save meetings in", says whether the folder syncs and through what, in one line:
+- Settings, General, Storage, under "Save meetings in", says whether the folder syncs and through what, in one line:
   - "Synced by iCloud Drive. Meetings leave this Mac through Apple. Advanced Data Protection encrypts them so only your devices can read them." (from the folder's ubiquitous-item resource key, which also catches Desktop & Documents in iCloud)
   - "Synced by Dropbox. Meetings leave this Mac through Dropbox." (and the same for Google Drive, OneDrive and others under `~/Library/CloudStorage/<Provider>-<account>`)
   - "Stays on this Mac, unless another app syncs this folder." (anything else: Mneme cannot see Syncthing and similar tools)
@@ -124,7 +124,7 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 
 | Risk | Why it matters | Next step |
 | --- | --- | --- |
-| Providers behave differently | Conflict names, placeholder files and how fast changes arrive differ by provider and macOS version | Spike (050) on iCloud Drive and Dropbox at least, on two real Macs, before the store work |
+| Providers behave differently | Conflict names, placeholder files and how fast changes arrive differ by provider and macOS version | Spike (057) on iCloud Drive and Dropbox at least, on two real Macs, before the store work |
 | Moving Macs before the files arrive | The new Mac shows an old version; the check before writing catches edits, but a recording started there could clash on the folder name | Folder names already get a numeric suffix; Home shows "Not downloaded" and refreshes as files arrive; the README says to wait for the provider to finish |
 | An older Mneme on the other Mac | It does not know the recording marker, so it recovers the other Mac's live meeting | Release notes say to update both Macs; frontmatter and unknown files are kept as they are by every version |
 | Constant uploads while recording | `transcript.md` changes with every line | One small file; the marker adds a write every 30 s. Measure battery and upload volume in the spike |
@@ -146,16 +146,16 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 
 | # | Issue | Depends on |
 | --- | --- | --- |
-| 050 | Spike, on two Macs: iCloud Drive and Dropbox (Google Drive and OneDrive if available). Record conflict file and folder names, placeholder flags and how a read of one behaves, how temp-and-rename and per-line appends sync, how long a change takes to arrive, battery and upload volume during a one-hour recording | — |
-| 051 | Store: device id in settings, the `.recording` marker, recovery only for this Mac's meetings, read-only for another Mac's, Mark as interrupted; temp file names and cleanup | — |
-| 052 | Store: hash kept on read and write, check before every rewrite, `(edited on …)` files | — |
-| 053 | Store: other versions of a file (provider patterns from 050), the same id in two folders, placeholders listed without reading | 050 |
-| 054 | App: folder watching and the two new events, download on open with its time limit, `meetings_folder_info`, move meetings | 051–053 |
-| 055 | UI: Recording on another Mac, read-only meetings, two-versions and two-copies banners, Not downloaded, Settings line, Move prompt, first run's existing folder; mock API first | API contract above |
-| 056 | Docs: README (where meetings go, using two Macs), PRD 04 recovery rules, scope doc out-of-scope list, known-gaps | 051 |
-| 057 | Manual test on two Macs with iCloud Drive and Dropbox, following "Done when" | 054, 055 |
+| 057 | Spike, on two Macs: iCloud Drive and Dropbox (Google Drive and OneDrive if available). Record conflict file and folder names, placeholder flags and how a read of one behaves, how temp-and-rename and per-line appends sync, how long a change takes to arrive, battery and upload volume during a one-hour recording | — |
+| 058 | Store: device id in settings, the `.recording` marker, recovery only for this Mac's meetings, read-only for another Mac's, Mark as interrupted; temp file names and cleanup | — |
+| 059 | Store: hash kept on read and write, check before every rewrite, `(edited on …)` files | — |
+| 060 | Store: other versions of a file (provider patterns from 057), the same id in two folders, placeholders listed without reading | 057 |
+| 061 | App: folder watching and the two new events, download on open with its time limit, `meetings_folder_info`, move meetings | 058–060 |
+| 062 | UI: Recording on another Mac, read-only meetings, two-versions and two-copies banners, Not downloaded, Settings line, Move prompt, first run's existing folder; mock API first | API contract above |
+| 063 | Docs: README (where meetings go, using two Macs), PRD 04 recovery rules, scope doc out-of-scope list, known-gaps | 058 |
+| 064 | Manual test on two Macs with iCloud Drive and Dropbox, following "Done when" | 061, 062 |
 
-051 and 052 do not depend on the spike and fix the two ways data is lost today, so they can go first.
+058 and 059 do not depend on the spike and fix the two ways data is lost today, so they can go first.
 
 ## Done when
 
