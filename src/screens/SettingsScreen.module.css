@@ -12,3 +12,15 @@
 .message {
   margin-top: var(--space-2);
 }
+
+/* One part of a tab, which a route can scroll to. Spaced as sections are.
+   Scrolled to below the pinned tab bar (SettingsTabs.module.css: 8px over
+   32px tabs), with room to spare. */
+.part {
+  margin-bottom: var(--space-6);
+  scroll-margin-top: calc(var(--space-2) + 32px + var(--space-4));
+}
+
+.part:last-child {
+  margin-bottom: 0;
+}

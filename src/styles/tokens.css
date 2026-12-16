@@ -6,9 +6,10 @@
  *
  * The look: Inter set slightly tight, a near-white sidebar beside white
  * content, hairline borders, soft "raised" surfaces instead of heavy shadows,
- * 8px corners on controls and 14px on boxes. No brand hue: emphasis is the
- * ink itself, black on white and white on black; the only colors are red,
- * amber and the like, for state.
+ * 8px corners on controls and 14px on boxes. One brand hue, the terracotta
+ * of the app icon: it fills what is on or chosen and tints what is picked or
+ * focused. Everything else is ink, black on white and white on black, besides
+ * red, amber and the like for state.
  *
  * `light-dark()` is not used: the app's oldest WebKit (macOS 14.4, Safari 17.4)
  * does not have it. Colors are plain hex or rgb() for the same reason.
@@ -125,14 +126,12 @@
   --color-switch-off: rgb(10 10 10 / 0.15);
   --color-switch-off-hover: rgb(10 10 10 / 0.2);
   --color-switch-knob: #ffffff;
-  /* Its track when on. The ink in light; in dark the ink is near white, and
-     so is the knob, so it is a lighter gray there instead. */
-  --color-switch-on: #0a0a0a;
-  /* Filled controls: a primary button, a checked switch or radio. The text
-     color itself, so black here and white in dark, with the page's color on
-     it. */
-  --color-primary: #0a0a0a;
-  --color-on-primary: #f9fafb;
+  /* The accent: the icon's terracotta. Filled controls (a primary button, a
+     checked switch or radio) and the bar of a download, with --color-on-accent
+     on them; the focus ring, selection and highlight below are mixed from it.
+     White on it is 4.5:1. */
+  --color-accent: #bc5a30;
+  --color-on-accent: #ffffff;
   /* Red for the recording indicator; a deeper red where it is used as text. */
   --color-recording: #fb2c36;
   --color-danger: #e7000b;
@@ -174,21 +173,28 @@
   --color-switch-off: rgb(255 255 255 / 0.15);
   --color-switch-off-hover: rgb(255 255 255 / 0.2);
   --color-switch-knob: #ffffff;
-  --color-switch-on: #8e8e93;
-  --color-primary: #fafafa;
-  --color-on-primary: #101113;
+  /* A step lighter, to stand off the dark page; dark ink on it, as white on
+     it would be too faint. */
+  --color-accent: #d4774a;
+  --color-on-accent: #1a0f0a;
   --color-recording: #ff6467;
   --color-danger: #ff6467;
   --color-warning: #f3b94c;
 }
 
 :root {
-  /* Derived from the text color, so they follow it in both appearances. */
-  /* A light wash for what is picked or held: the chosen model, the open
-     transcript, my side of the transcript, the row the keyboard is on. */
-  --color-highlight: color-mix(in srgb, var(--color-text) 6%, transparent);
-  /* A soft gray halo around what has the keyboard focus. */
-  --color-focus-ring: color-mix(in srgb, var(--color-text) 40%, transparent);
+  /* Derived from the accent, the ink and the danger red, so they follow them
+     in both appearances. */
+  /* A light terracotta wash for what is picked or held: the chosen model, the
+     open transcript, my side of the transcript, the row the keyboard is on. */
+  --color-highlight: color-mix(in srgb, var(--color-accent) 9%, transparent);
+  /* A soft terracotta halo around what has the keyboard focus. */
+  --color-focus-ring: color-mix(in srgb, var(--color-accent) 50%, transparent);
+  /* A plain gray well for something shown but not picked: a read-only field
+     such as the meetings folder's path. */
+  --color-well: color-mix(in srgb, var(--color-text) 6%, transparent);
+  /* Behind selected text. */
+  --color-selection: color-mix(in srgb, var(--color-accent) 24%, transparent);
   --color-danger-soft: color-mix(in srgb, var(--color-danger) 10%, transparent);
   --color-danger-soft-hover: color-mix(
     in srgb,

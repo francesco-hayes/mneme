@@ -1,6 +1,6 @@
 # PRD 08: Meetings on more than one Mac, encrypted
 
-Lets one person use Mneme on more than one Mac and find every meeting on each. The user's own provider (iCloud Drive, Dropbox, Google Drive, OneDrive, Syncthing) moves the files, but it only ever gets encrypted copies: the plain Markdown stays on the Macs. Closes the open decision "A meetings folder synced from another Mac" in [known-gaps.md](../docs/known-gaps.md). Proposed issues: 050–058.
+Lets one person use Mneme on more than one Mac and find every meeting on each. The user's own provider (iCloud Drive, Dropbox, Google Drive, OneDrive, Syncthing) moves the files, but it only ever gets encrypted copies: the plain Markdown stays on the Macs. Closes the open decision "A meetings folder synced from another Mac" in [known-gaps.md](../docs/known-gaps.md). Proposed issues: 057–065.
 
 Status: draft, 2026-12-16.
 
@@ -145,7 +145,7 @@ This also covers files changed in another editor.
 
 ### Two versions
 
-- A meeting folder can hold copies of its files: Mneme's own `(from …)` and `(edited on …)` files, and, in the sync folder, copies the provider made when it could not reconcile two versions. Provider patterns live in one list, with a test for each, filled in by the spike (050). Provider copies in the sync folder are decrypted, checked like any other file, and become `(from …)` files locally.
+- A meeting folder can hold copies of its files: Mneme's own `(from …)` and `(edited on …)` files, and, in the sync folder, copies the provider made when it could not reconcile two versions. Provider patterns live in one list, with a test for each, filled in by the spike (057). Provider copies in the sync folder are decrypted, checked like any other file, and become `(from …)` files locally.
 - Home marks a meeting that has other versions.
 - In the meeting, a banner says "There is another version of these notes, from MacBook Air, Dec 16 9:30 AM", with **Compare**, **Use that version** (the current file goes to the Trash) and **Keep this version** (the other goes to the Trash). The result syncs as an ordinary change.
 - A provider's duplicate of a whole encrypted folder (`<id> 2`) is matched to its meeting by the id in `meta.age` and handled the same way.
@@ -158,13 +158,13 @@ This also covers files changed in another editor.
 
 ### Turning sync on, joining, turning it off
 
-- **First Mac:** Settings, Sync, **Turn On Sync…**: choose a folder the provider syncs, check the meetings folder is not in a synced location, make the key, show the recovery key, then copy every meeting out. Progress shows as "Encrypting 12 of 42 meetings".
+- **First Mac:** Settings, General, Sync, **Turn On Sync…**: choose a folder the provider syncs, check the meetings folder is not in a synced location, make the key, show the recovery key, then copy every meeting out. Progress shows as "Encrypting 12 of 42 meetings".
 - **Another Mac:** **Turn On Sync…**, choose the same provider folder. Mneme finds `Mneme Sync` there and asks for the recovery key, checks it against `vault.json`, stores it in this Mac's Keychain, then syncs both ways. First run also offers this, beside the model download, so a new Mac starts with the meetings it already has elsewhere.
 - **Turn Off Sync** stops syncing on this Mac and removes the key from its Keychain. Both folders are left as they are. It says that turning sync on again needs the recovery key.
 
 ### Saying where meetings go
 
-Settings, under Sync, says in one line:
+Settings has a Sync section on the General tab, below Storage. It says in one line:
 
 - Off, meetings folder not synced: "Meetings stay on this Mac."
 - On: "Encrypted copies are synced through iCloud Drive. Only your Macs with the recovery key can read them. Last synced 2 minutes ago."
@@ -195,8 +195,8 @@ The README's "Nothing leaves your Mac unless you point Mneme at a server" become
 | --- | --- | --- |
 | A lost recovery key | With every Mac gone too, the meetings cannot be read by anyone | Shown once with a clear warning, confirmed before sync starts, and viewable again in Settings; plain copies stay on every Mac |
 | The sync step deletes something it should not | A provider hiccup can look like files disappearing | Missing sync folder pauses sync; placeholders are never "missing"; a pass that would trash more than five meetings asks first; local deletions go to the Trash |
-| Providers behave differently | Conflict names, placeholders and how fast changes arrive differ by provider and macOS version | Spike (050) on iCloud Drive and Dropbox at least, on two real Macs |
-| Keychain access on Developer ID builds | Reading the key must not prompt on every launch, and must survive updates | Spike (050): store and read the item from a signed build, update the app, read it again |
+| Providers behave differently | Conflict names, placeholders and how fast changes arrive differ by provider and macOS version | Spike (057) on iCloud Drive and Dropbox at least, on two real Macs |
+| Keychain access on Developer ID builds | Reading the key must not prompt on every launch, and must survive updates | Spike (057): store and read the item from a signed build, update the app, read it again |
 | An older Mneme on the other Mac | It has no sync and would edit the plain folder only, which is harmless, but a user may expect it to sync | Sync needs the same version on each Mac; Settings says when the sync folder was made by a newer format |
 | Rewriting whole files while recording | Each transcript copy is a whole file, once a minute | An eight-hour transcript is under a megabyte; measure upload volume and battery in the spike |
 | Someone puts back an older copy | Looks like an edit from another Mac | Accepted (see "What it protects"); older copies of the local file still go to the Trash, not away |
@@ -219,17 +219,17 @@ The README's "Nothing leaves your Mac unless you point Mneme at a server" become
 
 | # | Issue | Depends on |
 | --- | --- | --- |
-| 050 | Spike, on two Macs: iCloud Drive and Dropbox (Google Drive and OneDrive if available). Conflict file and folder names, placeholder flags, how temp-and-rename syncs, how long a change takes to arrive, upload volume and battery during a one-hour recording. Keychain from a signed build across an update. The `age` crate's speed on a one-megabyte file | — |
-| 051 | `mneme-sync` crate, part 1: the key (make, parse, check against `vault.json`), encrypt and decrypt with `age`, `meta.age` and its MACs, the sync folder layout. No app code; a test decrypts a written file using only the recovery key text, as the `age` CLI would | — |
-| 052 | Store: device id, recording owner, recovery only for this Mac's meetings, read-only meetings, Mark as interrupted | — |
-| 053 | Store: hash kept on read and write, check before every rewrite, `(edited on …)` files, other versions and the banner's actions | — |
-| 054 | `mneme-sync` crate, part 2: the sync step (the table above, whole meetings, deletions, safety rules, placeholders, provider copies from 050), `sync-state.json`, recording cadence. Tested with two meetings folders and one sync folder standing in for two Macs | 050, 051, 052 |
-| 055 | App: turn on, join, turn off, the Keychain, folder watching, the schedule, events, `sync_status`, move meetings | 053, 054 |
-| 056 | UI: Settings, Sync section and recovery key flow, first run's join, Recording on another Mac, read-only meetings, two-versions banner, Move prompt; mock API first | API contract above |
-| 057 | Docs: README (where meetings go, two Macs, recovery key), PRD 00 and 04, scope doc, known-gaps | 055 |
-| 058 | Manual test on two Macs with iCloud Drive and Dropbox, following "Done when" | 055, 056 |
+| 057 | Spike, on two Macs: iCloud Drive and Dropbox (Google Drive and OneDrive if available). Conflict file and folder names, placeholder flags, how temp-and-rename syncs, how long a change takes to arrive, upload volume and battery during a one-hour recording. Keychain from a signed build across an update. The `age` crate's speed on a one-megabyte file | — |
+| 058 | `mneme-sync` crate, part 1: the key (make, parse, check against `vault.json`), encrypt and decrypt with `age`, `meta.age` and its MACs, the sync folder layout. No app code; a test decrypts a written file using only the recovery key text, as the `age` CLI would | — |
+| 059 | Store: device id, recording owner, recovery only for this Mac's meetings, read-only meetings, Mark as interrupted | — |
+| 060 | Store: hash kept on read and write, check before every rewrite, `(edited on …)` files, other versions and the banner's actions | — |
+| 061 | `mneme-sync` crate, part 2: the sync step (the table above, whole meetings, deletions, safety rules, placeholders, provider copies from 057), `sync-state.json`, recording cadence. Tested with two meetings folders and one sync folder standing in for two Macs | 057, 058, 059 |
+| 062 | App: turn on, join, turn off, the Keychain, folder watching, the schedule, events, `sync_status`, move meetings | 060, 061 |
+| 063 | UI: the Sync section on Settings' General tab and the recovery key flow, first run's join, Recording on another Mac, read-only meetings, two-versions banner, Move prompt; mock API first | API contract above |
+| 064 | Docs: README (where meetings go, two Macs, recovery key), PRD 00 and 04, scope doc, known-gaps | 062 |
+| 065 | Manual test on two Macs with iCloud Drive and Dropbox, following "Done when" | 062, 063 |
 
-051, 052 and 053 do not depend on the spike. 052 and 053 also fix the two ways data can be lost today when the meetings folder is in iCloud Drive, so they can ship before the rest.
+058, 059 and 060 do not depend on the spike. 059 and 060 also fix the two ways data can be lost today when the meetings folder is in iCloud Drive, so they can ship before the rest.
 
 ## Done when
 

@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mockApi, type MockOptions } from "../lib/api/mock";
+import type { SettingsSection } from "../state/navigation";
 import { advance, renderShell } from "../test/render";
 
 const DOWNLOAD_MS = 20 * 150;
@@ -31,10 +32,10 @@ const progressBar = (model: string) =>
   });
 const savedSettings = () => mockApi.getSettings();
 
-/** Settings as the screen the shell opens on. */
-function renderSettings(options?: MockOptions) {
+/** Settings as the screen the shell opens on, at `section` if given. */
+function renderSettings(options?: MockOptions, section?: SettingsSection) {
   if (options) mockApi.mock.reset(options);
-  return renderShell({ route: { name: "settings" } });
+  return renderShell({ route: { name: "settings", section } });
 }
 
 describe("with the mock's timers", () => {
@@ -51,9 +52,16 @@ describe("with the mock's timers", () => {
     fireEvent.click(button(name));
     await advance();
   };
+  /** Opens Settings from the top bar, and its Recording tab. */
+  const clickSettings = async () => {
+    await click("Settings");
+    fireEvent.click(screen.getByRole("tab", { name: "Recording" }));
+    await advance();
+  };
 
+  /** Settings on the Recording tab, where the models are. */
   async function openSettings(options?: MockOptions) {
-    const view = renderSettings(options);
+    const view = renderSettings(options, "transcription");
     await advance();
     return view;
   }
@@ -201,7 +209,7 @@ describe("with the mock's timers", () => {
     });
 
     test("says it is loading only if the read drags on", async () => {
-      renderSettings({ latencyMs: 2000 });
+      renderSettings({ latencyMs: 2000 }, "transcription");
       await advance();
 
       // In the page from the start, and held back by `appears-late`.
@@ -454,7 +462,7 @@ describe("with the mock's timers", () => {
       const downloadModel = vi.spyOn(mockApi, "downloadModel");
       renderShell();
       await advance();
-      await click("Settings");
+      await clickSettings();
       await openMenu();
       await click("Download Small (English)");
       await advance(5 * 150);
@@ -469,6 +477,7 @@ describe("with the mock's timers", () => {
       expect(screen.queryByRole("progressbar")).toBeNull();
       await advance(5 * 150);
 
+      // Settings opens again on Recording, where it was left.
       await click("Settings");
       // Further along than when it was left, not started over, and in sight
       // without opening the menu.
@@ -482,6 +491,7 @@ describe("with the mock's timers", () => {
       // And it can finish while the user is elsewhere.
       await click("Back");
       await advance(10 * 150 + VERIFY_MS);
+      // Settings opens again on Recording, where it was left.
       await click("Settings");
       expect(screen.queryByRole("progressbar")).toBeNull();
       await openMenu();
@@ -495,7 +505,7 @@ describe("with the mock's timers", () => {
       mockApi.mock.reset({ download: { cancelMs: 8000 } });
       renderShell();
       await advance();
-      await click("Settings");
+      await clickSettings();
       await openMenu();
       await click("Download Small (English)");
       await advance(5 * 150);
@@ -503,6 +513,7 @@ describe("with the mock's timers", () => {
 
       await click("Back");
       await advance(1000);
+      // Settings opens again on Recording, where it was left.
       await click("Settings");
       expect(screen.getByText("Cancelling…")).toBeVisible();
       expect(button("Cancel downloading Small (English)")).toBeDisabled();
@@ -815,7 +826,7 @@ describe("microphone", () => {
     [...select.options].map((option) => option.textContent);
 
   test("starts on the system default, named, and lists every microphone", async () => {
-    renderSettings();
+    renderSettings(undefined, "microphone");
     const select = await picker();
     await waitFor(() => expect(select.options).toHaveLength(4));
     expect(optionNames(select)).toEqual([
@@ -828,7 +839,7 @@ describe("microphone", () => {
   });
 
   test("choosing one saves its id, and the system default saves null", async () => {
-    renderSettings();
+    renderSettings(undefined, "microphone");
     const select = await picker();
     await waitFor(() => expect(select.options).toHaveLength(4));
 
@@ -849,16 +860,19 @@ describe("microphone", () => {
   });
 
   test("a chosen microphone that is unplugged stays chosen, with a note", async () => {
-    renderSettings({
-      settings: { microphoneId: "coreaudio:AppleUSBAudioEngine:Shure:MV7:1" },
-      microphones: [
-        {
-          id: "coreaudio:BuiltInMicrophoneDevice",
-          name: "MacBook Pro Microphone",
-          isDefault: true,
-        },
-      ],
-    });
+    renderSettings(
+      {
+        settings: { microphoneId: "coreaudio:AppleUSBAudioEngine:Shure:MV7:1" },
+        microphones: [
+          {
+            id: "coreaudio:BuiltInMicrophoneDevice",
+            name: "MacBook Pro Microphone",
+            isDefault: true,
+          },
+        ],
+      },
+      "microphone",
+    );
     const select = await picker();
     expect(
       await screen.findByText(/That microphone is not connected/),
@@ -867,7 +881,7 @@ describe("microphone", () => {
   });
 
   test("one plugged in while Settings is open is there when the menu opens", async () => {
-    renderSettings();
+    renderSettings(undefined, "microphone");
     const select = await picker();
     await waitFor(() => expect(select.options).toHaveLength(4));
     mockApi.mock.setMicrophones([
@@ -887,7 +901,7 @@ describe("microphone", () => {
 
   test("a list that cannot be read says so, and Retry reads it again", async () => {
     mockApi.mock.failNext("listMicrophones", "Core Audio is not answering.");
-    renderSettings();
+    renderSettings(undefined, "microphone");
     expect(
       await screen.findByText(
         "Could not list the microphones: Core Audio is not answering.",
@@ -992,7 +1006,7 @@ describe("global shortcut", () => {
   const savedShortcut = async () => (await savedSettings()).globalShortcut;
 
   test("is None until one is set", async () => {
-    renderSettings();
+    renderSettings(undefined, "shortcut");
 
     expect(await field()).toHaveTextContent("None");
     expect(await field()).toHaveAccessibleName("Global shortcut: None");
@@ -1002,7 +1016,7 @@ describe("global shortcut", () => {
 
   test("click, press a combination, and it is saved and shown in Mac symbols", async () => {
     const user = userEvent.setup();
-    renderSettings();
+    renderSettings(undefined, "shortcut");
 
     await user.click(await field());
     expect(await field()).toHaveTextContent("Type shortcut");
@@ -1030,7 +1044,7 @@ describe("global shortcut", () => {
 
   test("the field can be started from the keyboard, and records what is pressed next", async () => {
     const user = userEvent.setup();
-    renderSettings();
+    renderSettings(undefined, "shortcut");
     (await field()).focus();
 
     await user.keyboard("{Enter}");
@@ -1045,7 +1059,7 @@ describe("global shortcut", () => {
 
   test("Clear removes the shortcut", async () => {
     const user = userEvent.setup();
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     expect(await field()).toHaveTextContent("⌥F5");
 
     await user.click(clearButton()!);
@@ -1059,7 +1073,7 @@ describe("global shortcut", () => {
   test("a key without a modifier is not accepted, and says why", async () => {
     const user = userEvent.setup();
     const updateSettings = vi.spyOn(mockApi, "updateSettings");
-    renderSettings();
+    renderSettings(undefined, "shortcut");
     await user.click(await field());
 
     await user.keyboard("r");
@@ -1090,7 +1104,7 @@ describe("global shortcut", () => {
   test("Escape stops recording and keeps what was set", async () => {
     const user = userEvent.setup();
     const updateSettings = vi.spyOn(mockApi, "updateSettings");
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
 
     await user.click(await field());
     expect(clearButton()).toBeNull();
@@ -1108,7 +1122,7 @@ describe("global shortcut", () => {
   test("Tab is left alone: the focus moves on and recording stops", async () => {
     const user = userEvent.setup();
     const updateSettings = vi.spyOn(mockApi, "updateSettings");
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     await user.click(await field());
 
     // The key is not taken from the browser...
@@ -1130,7 +1144,7 @@ describe("global shortcut", () => {
 
   test("a shortcut the backend refuses is said in place, and the previous one comes back", async () => {
     const user = userEvent.setup();
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     await user.click(await field());
     mockApi.mock.failNext(
       "updateSettings",
@@ -1158,7 +1172,7 @@ describe("global shortcut", () => {
 
   test("a failed Clear keeps the shortcut", async () => {
     const user = userEvent.setup();
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     await field();
     mockApi.mock.failNext("updateSettings", "The settings file is locked.");
 
@@ -1174,7 +1188,7 @@ describe("global shortcut", () => {
   test("pressing the shortcut that is already set saves nothing", async () => {
     const user = userEvent.setup();
     const updateSettings = vi.spyOn(mockApi, "updateSettings");
-    renderSettings({ settings: { globalShortcut: "Alt+F5" } });
+    renderSettings({ settings: { globalShortcut: "Alt+F5" } }, "shortcut");
     await user.click(await field());
 
     await user.keyboard("{Alt>}[F5]{/Alt}");
@@ -1185,7 +1199,10 @@ describe("global shortcut", () => {
   });
 
   test("a saved shortcut it cannot read is shown as it is", async () => {
-    renderSettings({ settings: { globalShortcut: "Hyper+MediaPlayPause" } });
+    renderSettings(
+      { settings: { globalShortcut: "Hyper+MediaPlayPause" } },
+      "shortcut",
+    );
     expect(await field()).toHaveTextContent("Hyper+MediaPlayPause");
   });
 });
@@ -1202,4 +1219,167 @@ test("Appearance switches between light and dark at once", async () => {
   expect(document.documentElement.dataset.theme).toBe("light");
   expect(localStorage.getItem("mneme.appearance")).toBe("light");
   localStorage.clear();
+});
+
+describe("tabs", () => {
+  const tab = (name: string) => screen.getByRole("tab", { name });
+  const tabNames = () =>
+    screen.getAllByRole("tab").map((element) => element.textContent);
+  const sectionHeading = (name: string) =>
+    screen.queryByRole("heading", { name, level: 2 });
+
+  test("Settings opens on General, with one tab for each group", async () => {
+    renderSettings();
+    await screen.findByRole("tablist", { name: "Settings" });
+
+    expect(tabNames()).toEqual([
+      "General",
+      "Recording",
+      "Notes & AI",
+      "Updates",
+    ]);
+    expect(tab("General")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "General" })).toBeVisible();
+    for (const name of ["Storage", "Editor", "Appearance"]) {
+      expect(sectionHeading(name)).toBeVisible();
+    }
+    // The other tabs' sections are not shown.
+    for (const name of [
+      "Transcription",
+      "Microphone",
+      "Shortcut",
+      "Notes model",
+    ]) {
+      expect(sectionHeading(name)).toBeNull();
+    }
+  });
+
+  test("a click opens a tab, and only it", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await screen.findByRole("tablist");
+
+    await user.click(tab("Recording"));
+    expect(tab("Recording")).toHaveAttribute("aria-selected", "true");
+    expect(tab("General")).toHaveAttribute("aria-selected", "false");
+    expect(sectionHeading("Transcription")).toBeVisible();
+    expect(sectionHeading("Microphone")).toBeVisible();
+    expect(sectionHeading("Shortcut")).toBeVisible();
+    expect(sectionHeading("Storage")).toBeNull();
+  });
+
+  test("only the chosen tab is in the Tab order; the arrow keys, Home and End move between tabs", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await screen.findByRole("tablist");
+
+    expect(tab("General")).toHaveAttribute("tabindex", "0");
+    expect(tab("Recording")).toHaveAttribute("tabindex", "-1");
+
+    tab("General").focus();
+    await user.keyboard("{ArrowRight}");
+    expect(tab("Recording")).toHaveFocus();
+    expect(tab("Recording")).toHaveAttribute("aria-selected", "true");
+    expect(tab("Recording")).toHaveAttribute("tabindex", "0");
+    expect(sectionHeading("Microphone")).toBeVisible();
+
+    await user.keyboard("{End}");
+    expect(tab("Updates")).toHaveFocus();
+    expect(sectionHeading("Updates")).toBeVisible();
+
+    // The ends wrap around.
+    await user.keyboard("{ArrowRight}");
+    expect(tab("General")).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(tab("Updates")).toHaveFocus();
+
+    await user.keyboard("{Home}");
+    expect(tab("General")).toHaveFocus();
+    expect(tab("General")).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("each tab names the panel it controls", async () => {
+    renderSettings();
+    await screen.findByRole("tablist");
+    for (const element of screen.getAllByRole("tab")) {
+      const panel = document.getElementById(
+        element.getAttribute("aria-controls") ?? "",
+      );
+      expect(panel).toHaveAttribute("role", "tabpanel");
+      expect(panel).toHaveAttribute("aria-labelledby", element.id);
+    }
+  });
+
+  test.each([
+    ["transcription", "Recording", "Transcription"],
+    ["microphone", "Recording", "Microphone"],
+    ["storage", "General", "Storage"],
+    ["editor", "General", "Editor"],
+    ["shortcut", "Recording", "Shortcut"],
+    ["notes-model", "Notes & AI", "Notes model"],
+    ["updates", "Updates", "Updates"],
+  ] as const)(
+    "pointed at %s, Settings opens on %s and scrolls to %s",
+    async (section, tabName, heading) => {
+      // jsdom has no scrolling: note what would be scrolled into sight.
+      const scrolledTo: Element[] = [];
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolledTo.push(this);
+      };
+      renderSettings(undefined, section);
+      await screen.findByRole("tablist");
+
+      expect(tab(tabName)).toHaveAttribute("aria-selected", "true");
+      const shown = sectionHeading(heading);
+      expect(shown).toBeVisible();
+      expect(scrolledTo.some((element) => element.contains(shown))).toBe(true);
+      // @ts-expect-error -- put jsdom back as it was.
+      delete Element.prototype.scrollIntoView;
+    },
+  );
+
+  test("Settings opens again on the tab it was left on", async () => {
+    const user = userEvent.setup();
+    renderShell();
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    await user.click(await screen.findByRole("tab", { name: "Updates" }));
+
+    await user.click(screen.getByRole("button", { name: "All meetings" }));
+    await screen.findByRole("heading", { name: "Meetings" });
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+
+    expect(
+      await screen.findByRole("tab", { name: "Updates", selected: true }),
+    ).toBeVisible();
+    expect(sectionHeading("Updates")).toBeVisible();
+  });
+
+  test("a tab a route opened is the one Settings opens on next", async () => {
+    const user = userEvent.setup();
+    renderShell({ route: { name: "settings", section: "microphone" } });
+    await screen.findByRole("tab", { name: "Recording", selected: true });
+
+    await user.click(screen.getByRole("button", { name: "All meetings" }));
+    await screen.findByRole("heading", { name: "Meetings" });
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+
+    expect(
+      await screen.findByRole("tab", { name: "Recording", selected: true }),
+    ).toBeVisible();
+  });
+
+  test("a half-filled field is still there on coming back to its tab", async () => {
+    const user = userEvent.setup();
+    renderSettings(undefined, "notes-model");
+    await screen.findByRole("tablist");
+    await user.click(screen.getByRole("radio", { name: /^Server/ }));
+    const url = await screen.findByRole("textbox", { name: "Address" });
+    await user.type(url, "http://studio.local:1234");
+
+    await user.click(tab("General"));
+    await user.click(tab("Notes & AI"));
+    expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue(
+      "http://studio.local:1234",
+    );
+  });
 });

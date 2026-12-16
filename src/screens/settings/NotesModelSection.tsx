@@ -37,7 +37,7 @@ export interface NotesModelSectionProps {
   /** The saved source, or null when none is set up. */
   source: NotesSource | null;
   autoEnhance: SettingSaver<boolean>;
-  /** Scrolled to and explained, when Enhance notes sent the user here. */
+  /** Explained, when Enhance notes sent the user here. Settings scrolls to it. */
   focus?: boolean;
 }
 
@@ -60,13 +60,8 @@ export function NotesModelSection({
   const models = useLoad(loadNotesModels);
   const list: readonly NotesModelInfo[] =
     models.status === "ready" ? models.data : [];
-  const top = useRef<HTMLDivElement>(null);
   const name = useId();
   const autoLabel = useId();
-
-  useEffect(() => {
-    if (focus) top.current?.scrollIntoView?.({ block: "start" });
-  }, [focus]);
 
   // A download of a notes model that ends (done, or cancelled) changes what
   // is installed: read the list again.
@@ -124,7 +119,7 @@ export function NotesModelSection({
 
   return (
     <>
-      <div ref={top} className={styles.anchor}>
+      <div className={styles.notesModel}>
         <Section
           title="Notes model"
           description="Turns a meeting's notes and transcript into enhanced notes."

@@ -2,7 +2,7 @@
 
 Covers the scope doc's gap "Enhanced notes (local LLM)", its "Enhancement" architecture row and the nice-to-have "Meeting title". This is the v2 feature the note timeline was saved for. Issues: 037–044.
 
-Status: draft, 2026-11-24.
+Status: shipped in 0.2.0 (2026-12-03), issues 037–043. Prompt tuning (044) is still in progress. Drafted 2026-11-24.
 
 ## Problem
 

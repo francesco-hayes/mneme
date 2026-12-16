@@ -204,10 +204,10 @@ How Mneme looks and behaves on screen. Settled calls go in the log at the bottom
 | Screen | Purpose | Key elements |
 | --- | --- | --- |
 | First run | Get one model installed before anything else | Model picker with size and speed notes, download progress, checksum check, mic and system audio permission prompts |
-| Home | Find and open past meetings | Meetings newest first with title, date and duration; New meeting button; clicking a meeting opens it full window; search later |
-| Meeting, live | Take notes while it records | Back button, title field (date-time default), styled raw Markdown editor, recording bar with timer and stop |
-| Meeting, after | Review notes and the full transcript | Notes full width; Transcript button with ready state and line count; transcript in a collapsible side pane with me vs. them styling; export to Markdown |
-| Settings | Manage models and defaults | Installed models with size and delete, download more, default model, global shortcut (unset by default) |
+| Home | Find and open past meetings | Meetings newest first with title, date and duration; New meeting button; clicking a meeting opens it full window; a sidebar of folders beside every screen; search later |
+| Meeting, live | Take notes while it records | Back button, title field (date-time default), Live Preview Markdown editor, recording bar with timer and stop |
+| Meeting, after | Review notes and the full transcript | Notes full width; Transcript button with ready state and line count; transcript in a collapsible side pane with me vs. them styling; Enhance notes; export to Markdown |
+| Settings | Manage models and defaults | Tabs: General, Recording, Notes & AI, Updates. Installed models with size and delete, download more, default model, microphone, global shortcut (unset by default), notes model, theme, update check |
 | Menu bar icon | Show recording state and start or stop from anywhere | Idle and recording states, timer while recording, Start / Stop / Open Mneme |
 
 ## Core flow
@@ -224,7 +224,7 @@ How Mneme looks and behaves on screen. Settled calls go in the log at the bottom
 - [x] Recording indicator: in-window bar plus a menu bar icon that can start and stop (decided 2026-11-12)
 - [x] Global keyboard shortcut: one global start/stop toggle, rebindable in Settings (decided 2026-11-12)
 - [x] Editor rendering: styled raw Markdown for v1 (decided 2026-11-12); Live Preview since 2026-12-03
-- [x] Visual identity: system accent and placeholder icon for v1; real identity before the open-source release (decided 2026-11-12)
+- [x] Visual identity: system accent and placeholder icon for v1; real identity before the open-source release (decided 2026-11-12); meander icon and terracotta accent since 2026-12-10
 - [x] Meeting title: date-time default, editable any time; no prompt (decided 2026-11-12)
 - [x] Default key combination for the global shortcut: none; off until set in Settings (decided 2026-11-12)
 - [x] Transcript pane at stop: stays closed; the Transcript button shows a ready state with the line count (decided 2026-11-12)
@@ -236,6 +236,11 @@ Newest first. Add a row whenever a design call is settled.
 
 | Date | Decision | Rationale |
 | --- | --- | --- |
+| 2026-12-10 | Settings is split into four tabs: General, Recording, Notes & AI, Updates. It reopens on the last tab while the app runs | One page of eight sections had grown too long to scan; each tab groups what is changed together. |
+| 2026-12-10 | One accent color, the terracotta of the icon, for filled controls, focus, selection and highlights. Replaces the monochrome look of 2026-12-03 | The window matches the icon. Lighter in dark mode, with dark ink on it, to keep contrast. |
+| 2026-12-10 | App and menu bar icon: a black Greek-key meander drawn as a square wave on terracotta, mirrored so both ends come back level and the two tall steps around the middle dip outline a Μ. The menu bar icon is the same line; while recording the dip fills solid. Replaces the placeholder waveform bars | Ties the icon to the name (Mneme, the Muse of memory) while still reading as sound. Kept sharp rather than curved on purpose. Drawn by `src-tauri/icons/make_icon.py` and `make_tray_icons.py`. |
+| 2026-12-03 | Restyle: bundled Inter and Geist Mono, a warm gray page behind a white content card, hairline lines, and no brand color. A theme setting: Match system, Light or Dark | A calmer, more finished look before sharing the app. Fonts are bundled, so nothing loads from the network. |
+| 2026-11-24 | A sidebar of folders beside every screen but first run, with Settings at its bottom. Replaces "no sidebar in v1" | Folders of meetings (issue 036) needed a place to live; the editor still gets the rest of the window. |
 | 2026-11-12 | Global shortcut has no default key combination; it is off until set in Settings | Zero clash risk with other apps; nothing starts a recording by accident. |
 | 2026-11-12 | Transcript pane stays closed at stop; the Transcript button shows a ready state with the line count | Notes keep the full window; the button still confirms the transcript exists. |
 | 2026-11-12 | Home list opens each meeting full window, with a back button; no sidebar in v1 | Editor gets the whole window; matches MVP feature 4; least to build, and a sidebar can be added later. |

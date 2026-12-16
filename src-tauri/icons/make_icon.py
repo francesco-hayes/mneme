@@ -1,7 +1,14 @@
-"""Draws the placeholder Mneme app icon (1024x1024 RGBA PNG) with no third-party modules.
+"""Draws the Mneme app icon (1024x1024 RGBA PNG) with no third-party modules.
 
-A rounded square in the macOS icon grid (824px body inside a 1024px canvas)
-with five white waveform bars. Anti-aliased by 3x3 supersampling.
+A terracotta rounded square in the macOS icon grid (824px body inside a
+1024px canvas) with one black meander line: a Greek key drawn as a square
+wave. The steps mirror around the centre and both ends come back to the
+centre line, so the two tall steps around the wide middle dip outline a Μ.
+Two thin bands above and below frame it, as on painted pottery.
+Anti-aliased by 3x3 supersampling.
+
+Run from this folder: python3 make_icon.py app-icon.png
+Then make the bundle sizes from the repo root: pnpm tauri icon src-tauri/icons/app-icon.png
 """
 import struct, sys, zlib
 
@@ -10,11 +17,40 @@ SS = 3
 BODY = 824
 MARGIN = (SIZE - BODY) / 2
 RADIUS = 185.0
-TOP = (88, 86, 214)      # indigo
-BOTTOM = (48, 44, 140)   # darker indigo
-BAR_W = 64.0
-BAR_GAP = 52.0
-BAR_HEIGHTS = [200.0, 380.0, 520.0, 300.0, 160.0]
+TOP = (188, 90, 48)      # terracotta
+BOTTOM = (164, 72, 36)   # darker terracotta
+INK = (30, 26, 23)       # black glaze
+
+C = SIZE / 2
+STEP = 64.0              # width of one step of the meander
+LINE = 32.0              # line thickness
+# Height of each step from the centre line, left to right (negative is up).
+# Mirror-symmetric; the two middle steps make the wide dip.
+LEVELS = [0, -64, 96, -176, 176, 176, -176, 96, -64, 0]
+BAND_Y = 285.0           # distance of the bands from the centre
+BAND_HALF_W = 270.0
+BAND_LINE = 16.0
+
+
+def meander_points(levels, step, cx, cy):
+    """Corner points of the square wave, from the left tail to the right tail."""
+    x = cx - step * len(levels) / 2
+    pts = [(x, cy + levels[0])]
+    for i, level in enumerate(levels):
+        if i and level != levels[i - 1]:
+            pts.append((x, cy + level))
+        x += step
+        pts.append((x, cy + level))
+    return pts
+
+
+def stroke_rects(pts, half):
+    """Axis-aligned segments as rectangles, padded by half the line on every
+    side, which gives square caps and mitred right-angle joins."""
+    rects = []
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        rects.append((min(x0, x1) - half, min(y0, y1) - half, max(x0, x1) + half, max(y0, y1) + half))
+    return rects
 
 
 def in_round_rect(x, y, x0, y0, x1, y1, r):
@@ -26,12 +62,15 @@ def in_round_rect(x, y, x0, y0, x1, y1, r):
     return dx * dx + dy * dy <= r * r
 
 
-total_w = len(BAR_HEIGHTS) * BAR_W + (len(BAR_HEIGHTS) - 1) * BAR_GAP
-bar_x0 = (SIZE - total_w) / 2
-bars = []
-for i, h in enumerate(BAR_HEIGHTS):
-    x0 = bar_x0 + i * (BAR_W + BAR_GAP)
-    bars.append((x0, SIZE / 2 - h / 2, x0 + BAR_W, SIZE / 2 + h / 2, BAR_W / 2))
+INK_RECTS = stroke_rects(meander_points(LEVELS, STEP, C, C), LINE / 2)
+for sign in (-1, 1):
+    y = C + sign * BAND_Y
+    INK_RECTS.append((C - BAND_HALF_W, y - BAND_LINE / 2, C + BAND_HALF_W, y + BAND_LINE / 2))
+
+
+def in_ink(x, y):
+    return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in INK_RECTS)
+
 
 rows = []
 for py in range(SIZE):
@@ -40,21 +79,21 @@ for py in range(SIZE):
     bg = [TOP[c] + (BOTTOM[c] - TOP[c]) * t for c in range(3)]
     for px in range(SIZE):
         body = 0
-        bar = 0
+        ink = 0
         for sy in range(SS):
             y = py + (sy + 0.5) / SS
             for sx in range(SS):
                 x = px + (sx + 0.5) / SS
                 if in_round_rect(x, y, MARGIN, MARGIN, SIZE - MARGIN, SIZE - MARGIN, RADIUS):
                     body += 1
-                    if any(in_round_rect(x, y, *b) for b in bars):
-                        bar += 1
+                    if in_ink(x, y):
+                        ink += 1
         n = SS * SS
         if body == 0:
             row += b"\x00\x00\x00\x00"
             continue
-        f = bar / body
-        rgb = [round(bg[c] * (1 - f) + 255 * f) for c in range(3)]
+        f = ink / body
+        rgb = [round(bg[c] * (1 - f) + INK[c] * f) for c in range(3)]
         row += bytes(rgb + [round(255 * body / n)])
     rows.append(bytes(row))
 
