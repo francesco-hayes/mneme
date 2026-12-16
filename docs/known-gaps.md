@@ -12,7 +12,7 @@ What that report does not tell us, because the details were not recorded: whethe
 
 1. **Forced quit mid-meeting, then relaunch.** The meeting should come back marked as interrupted with its transcript. Recovery is tested with a killed child process only. Not yet checked (noted 2026-11-18).
 2. **The error message for a failed start from the menu bar or the shortcut.** Fixed in issue 027 (2026-11-18): the window now shows "Could not start recording: …" on any screen. Not yet seen in the real app. To check: turn off Mneme's microphone access in System Settings, choose Start Recording from the menu bar icon, and the window should open with the reason. Turn access back on afterwards.
-3. **A real call with headphones,** if the first meeting was not one: only Me in the mic lines, only the other side in the Them lines. Seen 2026-11-25 (issue 037): of four real meetings, three show no bleed, and one (2026-11-23, 17 minutes) has heavy bleed, about a third of its lines repeated as both Me and Them within seconds, which looks like a call without headphones. Not confirmed with Francesco how each was recorded.
+3. **A real call with headphones, and one on speakers,** if the first meeting was not one: only Me in the mic lines, only the other side in the Them lines. Seen 2026-11-25 (issue 037): of four real meetings, three show no bleed, and one (2026-11-23, 17 minutes) has heavy bleed, about a third of its lines repeated as both Me and Them within seconds, which looks like a call without headphones. Not confirmed with Francesco how each was recorded. Since 0.5.0 the session cancels the echo (issue 048). A real call on speakers in the built app should now give Me lines with only Francesco. That has not been tried yet.
 4. **System audio edge cases:** capture through silence, excluding Mneme's own sound, following an output device change mid-meeting, a long meeting.
 5. **The visual checklist,** for anything not already looked at: the editor (in a shadow root) styled and typing, selection and copy/paste, the top bar under the title bar, the accent color, `<progress>` bars and radio buttons, Shift-Command-T toggling the transcript, the menu bar icon and timer.
 
@@ -29,7 +29,7 @@ Decided by Francesco on 2026-11-24: the two-hour backlog limit stays, to protect
 
 ## Fixed on 2026-11-24 (issues 028–031, not yet seen in the real app)
 
-- Spellcheck is a setting (Settings, Notes, Check spelling), off by default. Autocorrect stays off.
+- Spellcheck is a setting (Settings, General, Editor, Check spelling), off by default. Autocorrect stays off.
 - A meeting that records the microphone only says so above the notes.
 - Open Mneme in the menu bar goes to the live meeting.
 - Only the model in use is locked from Delete during a recording.
@@ -44,6 +44,8 @@ Decided by Francesco on 2026-11-24: the two-hour backlog limit stays, to protect
 ## Unfinished work
 
 - **008 benchmark (on hold by choice, 2026-11-24):** Francesco decided benchmarking is not needed for now. The `mneme-bench` tool is built and its tests pass, but no model has been benchmarked and there is no table. The agent was stopped before reporting, so its behavior is unreviewed. Models in `crates/mneme-transcribe/models/`: tiny.en, base, small, large-v3-turbo. Base and Small are now retired multilingual models, so resuming would first need base.en and small.en downloaded.
+- **044 prompt tuning (in progress):** the prompt is on version 4. The fixed test meetings, the integration test with the recommended model, and Francesco's read of three real meetings with Wi-Fi off are still to do.
+- **In-app update (047):** every release since 0.4.0 carries the signed update archive and `latest.json`, but no one has installed an update through the app yet. Its manual checks are open.
 - **Entitlements** (audio input only) were embedded by a real signature for the first time in the notarized 0.2.0-beta.1 build; recording from that build on another Mac has not been tried. The debug build is ad-hoc signed.
 
 ## Weak spots by area
@@ -97,9 +99,10 @@ Decided by Francesco on 2026-11-24: the two-hour backlog limit stays, to protect
 
 ### Release
 
-- `scripts/release.sh` made a notarized build on 2026-12-03; `scripts/dev-signing.sh` has not run. The Release workflow signs and notarizes too (045), but has not run that way yet: it needs the signing secrets.
+- `scripts/release.sh` made a notarized build on 2026-12-03; `scripts/dev-signing.sh` has not run. The Release workflow has signed and notarized every release from 0.2.0 on (045). Opening a download on a second Mac has not been tried.
 - The local-only audit works on crate names; it cannot see a dependency using the standard library's networking directly.
 - `scripts/release.sh` makes only a zip; the Release workflow makes a disk image and a zip.
+- The workflow needs a hosted macOS arm64 runner. On 2026-12-10 none was free for 15 minutes, so the run for 0.7.0-beta.2 failed and that version was never built. 0.7.0 followed with the same changes.
 
 ## Process notes
 
