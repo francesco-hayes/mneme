@@ -47,7 +47,7 @@ async function loadTauriApi(): Promise<Api> {
 test("every method of the Tauri implementation calls its backend command", async () => {
   const tauriApi = await loadTauriApi();
   const methods = Object.keys(tauriApi) as (keyof Api)[];
-  expect(methods).toHaveLength(47);
+  expect(methods).toHaveLength(48);
 
   invoke.mockResolvedValue("result");
   const calls: [Promise<unknown>, string, Record<string, unknown>?][] = [
@@ -64,6 +64,7 @@ test("every method of the Tauri implementation calls its backend command", async
     ],
     [tauriApi.showInFinder("m1"), "show_in_finder", { id: "m1" }],
     [tauriApi.deleteMeeting("m1"), "delete_meeting", { id: "m1" }],
+    [tauriApi.markInterrupted("m1"), "mark_interrupted", { id: "m1" }],
     [
       tauriApi.moveMeeting("m1", "Acme"),
       "move_meeting",

@@ -15,8 +15,11 @@
 export type MeetingStatus = 'recording' | 'complete' | 'interrupted';
 export type Permission = 'granted' | 'denied' | 'undetermined';
 
-export interface MeetingSummary { id: string; title: string; startedAt: string; durationSecs: number | null; status: MeetingStatus; collection: string | null; hasEnhanced: boolean }
-export interface Meeting extends MeetingSummary { notes: string; transcriptLineCount: number; folderPath: string; enhanced: EnhanceStatus }
+export interface MeetingSummary { id: string; title: string; startedAt: string; durationSecs: number | null; status: MeetingStatus; collection: string | null; hasEnhanced: boolean; recordingOn?: RecordingOn | null }
+export interface Meeting extends MeetingSummary { notes: string; transcriptLineCount: number; folderPath: string; enhanced: EnhanceStatus; readOnly?: boolean }
+// Another Mac on a synced meetings folder is recording the meeting (issue 058). Its status then reads 'interrupted'; it is read-only here (Meeting.readOnly).
+// name is empty when unknown ("another Mac"); lastSeen is RFC 3339, null when its marker could not be read; stale: quiet for five minutes, so markInterrupted may close it.
+export interface RecordingOn { name: string; lastSeen: string | null; stale: boolean }
 export interface TranscriptLine { t: string; speaker: 'Me' | 'Them'; text: string }
 export interface ModelInfo { id: string; name: string; sizeBytes: number; note: string; englishOnly: boolean; installed: boolean }
 export interface DownloadProgress { modelId: string; receivedBytes: number; totalBytes: number; state: 'downloading' | 'verifying' | 'done' | 'cancelled' | 'error'; error?: string }
@@ -50,6 +53,7 @@ export interface Api {
   renameMeeting(id: string, title: string): Promise<MeetingSummary>;
   showInFinder(id: string): Promise<void>;
   deleteMeeting(id: string): Promise<void>;
+  markInterrupted(id: string): Promise<Meeting>; // closes another Mac's recording that has been quiet for five minutes (recordingOn.stale)
   moveMeeting(id: string, collection: string | null): Promise<MeetingSummary>;
   listCollections(): Promise<string[]>;
   createCollection(name: string): Promise<string>;

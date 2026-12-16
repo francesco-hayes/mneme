@@ -12,6 +12,8 @@ export interface TitleFieldProps {
   onError: (message: string | null) => void;
   /** Called when Enter or Escape ends the editing, to send focus somewhere useful. */
   onDone?: () => void;
+  /** Shown but not editable: another Mac is recording the meeting. Read once. */
+  readOnly?: boolean;
 }
 
 /**
@@ -28,6 +30,7 @@ export function TitleField({
   initialTitle,
   onError,
   onDone,
+  readOnly = false,
 }: TitleFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   /** The title the backend has. */
@@ -53,7 +56,7 @@ export function TitleField({
 
   function commit() {
     const input = inputRef.current;
-    if (input === null) return;
+    if (input === null || readOnly) return;
     const next = input.value.trim();
     if (next === "") {
       input.value = asked.current;
@@ -109,6 +112,7 @@ export function TitleField({
         defaultValue={initialTitle}
         spellCheck={false}
         autoComplete="off"
+        readOnly={readOnly}
         // Coming back to the field to try another title: the old message goes.
         onFocus={() => onError(null)}
         onBlur={commit}

@@ -24,6 +24,8 @@ export interface MeetingNotesProps {
   /** Puts the cursor in the editor when it opens. */
   autoFocus?: boolean;
   editorRef?: Ref<NotesEditorHandle>;
+  /** Shown but not editable, and never saved: another Mac is recording it. Read once. */
+  readOnly?: boolean;
 }
 
 /**
@@ -38,6 +40,7 @@ export function MeetingNotes({
   meeting,
   autoFocus,
   editorRef,
+  readOnly = false,
 }: MeetingNotesProps) {
   const [{ saver, initialText }] = useState(() => {
     const saver = notesAutosave(meeting.id, meeting.notes);
@@ -83,6 +86,7 @@ export function MeetingNotes({
         label="Notes"
         placeholder="Notes"
         spellcheck={spellcheck}
+        readOnly={readOnly}
       />
     </>
   );
