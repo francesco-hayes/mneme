@@ -18,14 +18,22 @@ What that report does not tell us, because the details were not recorded: whethe
 
 ## Open decisions for Francesco
 
-| Decision                                                          | Options                                                                                      | Where       |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------- |
-| Reading the system-audio permission                               | Keep "unknown" (public API only) or enable the private-API feature (rules out the App Store) | 003, 024    |
-| First-run recommended model                                       | `small.en` stays while the benchmark is on hold; revisit if it feels slow or inaccurate      | 008, 020    |
-| A meetings folder synced from another Mac                         | Recovery assumes one running copy per folder. Direction settled 2026-12-07, design in PRD 08 | 013, PRD 08 |
-| Hiding a transcript's last line when its final newline is missing | Follows the crash-detection rule; one-place change to relax                                  | 011         |
+| Decision                                                          | Options                                                                                                                                                                        | Where       |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| Reading the system-audio permission                               | Keep "unknown" (public API only) or enable the private-API feature (rules out the App Store)                                                                                   | 003, 024    |
+| First-run recommended model                                       | `small.en` stays while the benchmark is on hold; revisit if it feels slow or inaccurate                                                                                        | 008, 020    |
+| A meetings folder synced from another Mac                         | Recordings settled in 058: each Mac recovers only its own, another Mac's is read-only. Stale writes, conflict copies and files not downloaded are still open (PRD 08, 059–062) | 013, PRD 08 |
+| Hiding a transcript's last line when its final newline is missing | Follows the crash-detection rule; one-place change to relax                                                                                                                    | 011         |
 
 Decided by Francesco on 2026-11-24: the two-hour backlog limit stays, to protect memory (009); v1 keeps recommending headphones, with no echo cancellation (replaced on 2026-12-04: the session now cancels the echo, issue 048). `ureq` 3.5.2 (the model downloader) stays; its changelog and advisories are checked before a release (release.md).
+
+## Fixed on 2026-12-16 (issue 058, not yet seen in the real app)
+
+- A meeting another Mac is recording on a synced meetings folder is no longer marked interrupted when this Mac launches, and its notes, title and transcript are not written from here. It shows as "Recording on <Mac>", read-only, and once that Mac has been quiet for five minutes it can be marked interrupted, after a confirmation.
+- To check on two Macs with the meetings folder in iCloud Drive: record on one, launch Mneme on the other, and see "Recording on …" with nothing changed; stop on the first and see the meeting become editable on the second after iCloud syncs; force-quit mid-recording, wait five minutes, and mark it interrupted from the other Mac.
+- Not tested with Dropbox: only iCloud Drive is available for testing by hand (decided 2026-12-16).
+- Not checked: that `scutil --get ComputerName` gives the name shown in System Settings on every Mac, and that iCloud delivers the `.recording` file (a hidden file) like the others.
+- In the cloud build container (Linux, as root) the app crate was built with Metal switched off and the store's `a_save_that_cannot_write_its_temp_file_logs_nothing` test fails, because root can write to a read-only folder; the tray icon and updater tests fail there too. None of those files changed; all are for a Mac to confirm.
 
 ## Fixed on 2026-11-24 (issues 028–031, not yet seen in the real app)
 

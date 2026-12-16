@@ -111,7 +111,7 @@ Unknown keys are kept on rewrite, so hand edits and future versions survive.
 
 - List meetings by scanning the root and its collections, newest first, returning id, title, date, duration, status and whether the folder has an `enhanced.md`. Folders without a readable `notes.md` are skipped. Fine for hundreds of meetings.
 - Look up a meeting by id.
-- On launch, any meeting still marked `recording` is set to `interrupted`, its transcript is sorted, and its duration is set from the last transcript timestamp.
+- On launch, any meeting still marked `recording` is set to `interrupted`, its transcript is sorted, and its duration is set from the last transcript timestamp. Since issue 058 this applies only to meetings this Mac was recording: a recording meeting's folder holds a hidden `.recording` marker naming the Mac recording it, and one whose marker names another Mac is left alone and read-only until that Mac finishes it or the user marks it interrupted (PRD 08, "Who is recording").
 
 ### Settings
 

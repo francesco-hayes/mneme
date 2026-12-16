@@ -2,7 +2,7 @@
 
 Lets one person keep their meetings in a folder that iCloud Drive, Dropbox, Google Drive, OneDrive or Syncthing keeps in step between their Macs, so they can move to another Mac and find every meeting there. Closes the open decision "A meetings folder synced from another Mac" in [known-gaps.md](../docs/known-gaps.md). Proposed issues: 057–064 (renumbered on 2026-12-16: 049–056 went to work that shipped first).
 
-Status: draft, 2026-12-07; updated 2026-12-16.
+Status: draft, 2026-12-07; updated 2026-12-16. Issue 058 is built.
 
 ## Problem
 
@@ -50,7 +50,9 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 ### Who is recording
 
 - While a meeting records, its folder holds a hidden `.recording` file: `{"device":"<id>","name":"<computer name>","seen":"<time with UTC offset>"}`. It is written through the safe write at start, rewritten every 30 seconds while recording, and deleted at stop. Frontmatter is not touched for this, so the provider is not given a new `notes.md` every 30 seconds.
-- A meeting is recording **on this Mac** when its status is `recording` and its marker names this device, or it has no marker (a meeting from an older version, or one whose marker was lost).
+- The device id is a random UUID kept as `deviceId` in each Mac's `settings.json`, made the first time Mneme runs (it is not one of the settings the window sees). The name is the Mac's computer name, read with `scutil --get ComputerName`.
+- A meeting is recording **on this Mac** when its status is `recording` and its marker names this device, or it has no marker (a meeting from an older version, or one whose marker was lost). A marker that cannot be read counts as another Mac's, already quiet.
+- Built in issue 058 (0.8.0-beta.1).
 - Launch recovery (PRD 04) applies only to meetings recording on this Mac. A meeting recording on another Mac is never changed by this one: no status change, no transcript sort, no rename, no enhancement, and its notes open read-only.
 - Home and the meeting show it as "Recording on MacBook Air". Once its marker is older than five minutes it reads "Recording on MacBook Air, last seen 2 hours ago" and offers **Mark as interrupted**. It asks first ("Only do this if MacBook Air is not still recording.") and then runs the usual recovery here. Nothing marks it interrupted by itself: a Mac that is asleep, offline or slow to sync looks the same as one that crashed, and only the user knows which (decided 2026-12-16).
 - Transcript lines the recording Mac wrote but never synced are not lost: when it next syncs, the provider keeps both versions of `transcript.md`, and the meeting offers them as two versions (see "Two versions of a file").
@@ -111,7 +113,7 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 
 ### Temp files
 
-- The safe write's temp files are hidden and short-lived, but a provider can still copy one to the other Mac. A temp file is cleaned up only by the Mac whose pid and device made it, or by any Mac once it is more than an hour old. Temp file names gain the device id's first eight characters for this.
+- The safe write's temp files are hidden and short-lived, but a provider can still copy one to the other Mac. They are deleted only when a meeting is recovered (this Mac's own after a crash, or another Mac's once the user marks it interrupted) and when it is enhanced. Both happen only when no other Mac is writing that meeting, so temp file names keep their old form (decided 2026-12-16, issue 058; this replaces giving them the device id).
 
 ## API contract additions
 
@@ -125,7 +127,7 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 
 | Risk | Why it matters | Next step |
 | --- | --- | --- |
-| Providers behave differently | Conflict names, placeholder files and how fast changes arrive differ by provider and macOS version | Spike (057) on iCloud Drive and Dropbox at least, on two real Macs, before the store work |
+| Providers behave differently | Conflict names, placeholder files and how fast changes arrive differ by provider and macOS version | Spike (057) on iCloud Drive on two real Macs, before the store work. Dropbox is supported but not tested by hand until someone with it can (decided 2026-12-16) |
 | Moving Macs before the files arrive | The new Mac shows an old version; the check before writing catches edits, but a recording started there could clash on the folder name | Folder names already get a numeric suffix; Home shows "Not downloaded" and refreshes as files arrive; the README says to wait for the provider to finish |
 | An older Mneme on the other Mac | It does not know the recording marker, so it recovers the other Mac's live meeting | Release notes say to update both Macs; frontmatter and unknown files are kept as they are by every version |
 | Constant uploads while recording | `transcript.md` changes with every line | One small file; the marker adds a write every 30 s. Measure battery and upload volume in the spike |
@@ -141,20 +143,20 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 | How long before a recording counts as quiet | Decided 2026-12-16: five minutes, with the marker rewritten every 30 seconds |
 | Where unsaved edits go when the file changed elsewhere | A `notes (edited on <Mac> <time>).md` beside it, and the two-versions banner |
 | Settings and models | Decided 2026-12-16: per Mac, not synced |
-| Which providers are tested by hand before release | iCloud Drive and Dropbox; the rest from the spike's notes |
+| Which providers are tested by hand before release | Decided 2026-12-16: iCloud Drive and Dropbox are the supported providers. Francesco has only iCloud, so the spike (057) and the manual test (064) run on iCloud Drive; Dropbox is tested by hand when someone with it can, and until then is listed in known-gaps |
 
 ## Proposed issues
 
 | # | Issue | Depends on |
 | --- | --- | --- |
-| 057 | Spike, on two Macs: iCloud Drive and Dropbox (Google Drive and OneDrive if available). Record conflict file and folder names, placeholder flags and how a read of one behaves, how temp-and-rename and per-line appends sync, how long a change takes to arrive, battery and upload volume during a one-hour recording | — |
-| 058 | Store: device id in settings, the `.recording` marker, recovery only for this Mac's meetings, read-only for another Mac's, Mark as interrupted; temp file names and cleanup | — |
+| 057 | Spike, on two Macs: iCloud Drive (Dropbox, Google Drive and OneDrive if someone has them). Record conflict file and folder names, placeholder flags and how a read of one behaves, how temp-and-rename and per-line appends sync, how long a change takes to arrive, battery and upload volume during a one-hour recording | — |
+| 058 | Store: device id in settings, the `.recording` marker, recovery only for this Mac's meetings, read-only for another Mac's, Mark as interrupted. Done in 0.8.0-beta.1, with the window's part of it (the Recording on banner, read-only notes and title, Mark as interrupted) brought forward from 062 | — |
 | 059 | Store: hash kept on read and write, check before every rewrite, `(edited on …)` files | — |
 | 060 | Store: other versions of a file (provider patterns from 057), the same id in two folders, placeholders listed without reading | 057 |
 | 061 | App: folder watching and the two new events, download on open with its time limit, `meetings_folder_info`, move meetings | 058–060 |
 | 062 | UI: Recording on another Mac, read-only meetings, two-versions and two-copies banners, Not downloaded, Settings line, Move prompt, first run's existing folder; mock API first | API contract above |
 | 063 | Docs: README (where meetings go, using two Macs), PRD 04 recovery rules, scope doc out-of-scope list, known-gaps | 058 |
-| 064 | Manual test on two Macs with iCloud Drive and Dropbox, following "Done when" | 061, 062 |
+| 064 | Manual test on two Macs with iCloud Drive, following "Done when"; Dropbox when someone with it can | 061, 062 |
 
 058 and 059 do not depend on the spike and fix the two ways data is lost today, so they can go first.
 
