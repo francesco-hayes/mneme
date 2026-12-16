@@ -12,7 +12,7 @@ One PRD per build area. Source of truth for scope is [mneme-scope.md](../mneme-s
 | [05](05-ui.md) | UI: first run, Home, meeting views, Settings | Build step 5; MVP features 3 and 4; Design and UI | 015–020 |
 | [06](06-integration-and-finish.md) | Integration and finish: commands, menu bar, shortcut, permissions, signing | Build step 6; gap "Recording indicator" | 021–025, then 027–031, 033, 035, 045–047 |
 | [07](07-enhanced-notes.md) | Enhanced notes: a model on the Mac or a server the user picks turns notes + transcript into clean notes | Gaps "Enhanced notes (local LLM)", "Meeting title"; Architecture "Enhancement" | 037–044 |
-| [08](08-sync.md) | Meetings on more than one Mac, encrypted: plain files on each Mac, an age-encrypted copy in the user's iCloud Drive or Dropbox, one recovery key (draft) | Out of scope "any cloud sync" (narrowed 2026-12-07); known gap "A meetings folder synced from another Mac" | 057–065 |
+| [08](08-sync.md) | Meetings on more than one Mac: a folder the user's provider syncs, with recovery, stale writes, conflict copies and placeholders handled (draft) | Out of scope "any cloud sync" (narrowed 2026-12-07); known gap "A meetings folder synced from another Mac" | 057–064 |
 
 ## Decisions these PRDs rely on
 
