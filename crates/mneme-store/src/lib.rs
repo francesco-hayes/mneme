@@ -38,6 +38,10 @@
 //!   one.
 //! - `recovery`: [`Store::recover`], which closes the meetings a crash left
 //!   open.
+//! - `recorder`: the `.recording` marker that says which Mac is recording
+//!   a meeting, so a root synced between Macs never has another Mac's
+//!   recording closed or written to ([`Store::recording_elsewhere`],
+//!   [`Store::mark_interrupted`]).
 //! - `meeting`: [`MeetingSummary`], [`MeetingId`], [`MeetingStatus`] and how
 //!   they map to frontmatter keys.
 //! - `frontmatter`: the line-preserving reader and writer for `notes.md`.
@@ -69,6 +73,7 @@ mod meeting;
 mod meeting_file;
 mod naming;
 mod notes;
+mod recorder;
 mod recovery;
 mod safe_write;
 mod settings;
@@ -89,6 +94,7 @@ pub use meeting::{
 pub use meeting_file::{MAX_MEETING_FILE_BYTES, read_meeting_file, read_meeting_text};
 pub use naming::{DEFAULT_FOLDER_TITLE, sanitize_title};
 pub use notes::{SavedNotes, heading_title};
+pub use recorder::{Device, MARKER_INTERVAL, QUIET_AFTER_SECS, RECORDING_MARKER, Recorder};
 pub use recovery::{RecoveredMeeting, RecoveryFailure, RecoveryReport};
 pub use safe_write::{is_temp_file_name, safe_write};
 pub use settings::{

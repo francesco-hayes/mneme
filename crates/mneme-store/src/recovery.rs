@@ -32,6 +32,11 @@ pub struct RecoveryReport {
     /// touched. Always empty when `recover` is called where it belongs, at
     /// launch.
     pub in_progress: Vec<MeetingSummary>,
+    /// Meetings that are `recording` because another Mac is recording
+    /// them, as their `.recording` marker says
+    /// ([`Store::recording_elsewhere`]). They were not touched; the user
+    /// can close one that has gone quiet with [`Store::mark_interrupted`].
+    pub elsewhere: Vec<MeetingSummary>,
     /// Entries of the root the scan could not read as meetings, exactly as
     /// [`Store::list_meetings`] reports them. A meeting whose frontmatter
     /// is unreadable cannot be recovered and shows up here, not in `failed`.
@@ -87,10 +92,17 @@ impl Store {
     /// Calling it later is safe as long as there is one `Store` for the
     /// root, which is how a store is meant to be used: a store remembers
     /// the meetings it created and never treats them as leftovers. They are
-    /// listed in [`RecoveryReport::in_progress`] and not touched. What the
-    /// store cannot see is a recording made through another `Store` value
-    /// on the same root or by another running copy of the app; with either
-    /// of those, a call in the middle of that recording would close it.
+    /// listed in [`RecoveryReport::in_progress`] and not touched.
+    ///
+    /// A meeting that another Mac is recording, by its `.recording` marker,
+    /// is never closed here, whether that Mac is still recording or died:
+    /// from here the two look the same. It is listed in
+    /// [`RecoveryReport::elsewhere`] and not touched. Only meetings whose
+    /// marker names this store's device, or that have no marker (started
+    /// before the marker existed), are closed. What the store cannot see is
+    /// a recording made through another `Store` value with the same device
+    /// on the same root, or by a version of Mneme from before the marker on
+    /// another Mac; a call in the middle of either would close it.
     ///
     /// # What it does
     ///
@@ -113,6 +125,7 @@ impl Store {
     ///    `transcript.md` left in the folder
     ///    (`.notes.md.<pid>-<n>.tmp`). Such a file is a save that never
     ///    took effect and may be incomplete; nothing reads it.
+    /// 5. Deletes the `.recording` marker.
     ///
     /// The notes body, the note timeline and every other frontmatter key
     /// are left byte for byte as they were.
@@ -169,6 +182,10 @@ impl Store {
                 report.in_progress.push(open.summary);
                 continue;
             }
+            if self.recording_elsewhere(&open.summary) {
+                report.elsewhere.push(open.summary);
+                continue;
+            }
             let found = open.summary.clone();
             match self.recover_one(open) {
                 Ok(recovered) => report.recovered.push(recovered),
@@ -186,7 +203,7 @@ impl Store {
     ///
     /// The meeting is worked on through its folder, not its id, so a folder
     /// that shares its id with another is repaired like any other.
-    fn recover_one(&self, open: OpenNotes) -> Result<RecoveredMeeting> {
+    pub(crate) fn recover_one(&self, open: OpenNotes) -> Result<RecoveredMeeting> {
         // The sort comes first. If it fails, the status has not changed and
         // the next launch starts over; if the status changed first, nothing
         // would ever come back to sort the file.

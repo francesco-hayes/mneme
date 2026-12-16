@@ -405,6 +405,17 @@ impl Fixture {
         Self::documents_dir(dir).join(MEETINGS_DIR)
     }
 
+    /// This Mac as the app in `dir` runs: the device id in its settings
+    /// file, made there if it is not there yet.
+    fn this_device(dir: &TempDir) -> mneme_store::Device {
+        let (settings, _) = SettingsStore::open(
+            Self::data_dir(dir).join(SETTINGS_FILE),
+            Self::meetings_root(dir),
+        )
+        .unwrap();
+        mneme_store::Device::new(settings.device_id().unwrap(), "")
+    }
+
     /// A two-model catalog (`small`, `large`) with the named ones installed.
     fn new(installed: &[&str], tick: Duration, tune: impl FnOnce(&mut TestHost)) -> Self {
         Self::open_in(TempDir::new().unwrap(), installed, tick, tune)
@@ -720,9 +731,11 @@ fn start_is_refused_when_the_microphone_is_denied() {
 #[test]
 fn recovery_runs_on_launch_before_the_first_list() {
     let dir = TempDir::new().unwrap();
-    // A run that crashed mid-meeting: the meeting is `recording` on disk.
+    // A run that crashed mid-meeting: the meeting is `recording` on disk,
+    // and its marker names this Mac, by the device id in the settings.
     let crashed = {
-        let store = Store::open(Fixture::meetings_root(&dir)).unwrap();
+        let store =
+            Store::open_as(Fixture::meetings_root(&dir), Fixture::this_device(&dir)).unwrap();
         let meeting = store
             .create_meeting(NewMeeting {
                 started_at: StartTime::now_local(),
@@ -746,6 +759,106 @@ fn recovery_runs_on_launch_before_the_first_list() {
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].status, "interrupted");
     assert_eq!(f.core.recording_state(), dto::RecordingState::idle());
+}
+
+/// A meetings root synced with another Mac that is recording a meeting
+/// (issue 058): launch leaves it alone, the window gets it read-only with
+/// the other Mac's name, and it can be marked interrupted only once that Mac
+/// has been quiet for five minutes.
+#[test]
+fn another_macs_recording_is_left_alone_and_read_only_until_marked_interrupted() {
+    let dir = TempDir::new().unwrap();
+    let studio = Store::open_as(
+        Fixture::meetings_root(&dir),
+        mneme_store::Device::new("studio-id", "Mac Studio"),
+    )
+    .unwrap();
+    let meeting = studio
+        .create_meeting(NewMeeting {
+            started_at: StartTime::now_local(),
+            model: None,
+            language: None,
+        })
+        .unwrap();
+    studio
+        .save_notes(&meeting.id, "- typed on the Studio\n")
+        .unwrap();
+    let id = meeting.id.as_str();
+
+    let f = Fixture::open_in(dir, &["small"], NEVER, |_| {});
+
+    let list = f.core.list_meetings().unwrap();
+    assert_eq!(list[0].status, "interrupted");
+    let on = list[0].recording_on.clone().unwrap();
+    assert_eq!(on.name, "Mac Studio");
+    assert!(!on.stale);
+    assert!(on.last_seen.is_some());
+    let read = f.core.get_meeting(id).unwrap();
+    assert!(read.read_only);
+    assert_eq!(read.notes, "- typed on the Studio\n");
+    let on_disk = Store::open(Fixture::meetings_root(&f.dir)).unwrap();
+    assert_eq!(
+        on_disk.meeting(&meeting.id).unwrap().status,
+        MeetingStatus::Recording
+    );
+
+    let refused = "This meeting is being recorded on Mac Studio. It can be changed here once that Mac stops recording.";
+    assert_eq!(f.core.save_notes(id, "- here\n").unwrap_err(), refused);
+    assert_eq!(f.core.rename_meeting(id, "Here").unwrap_err(), refused);
+    assert_eq!(f.core.delete_meeting(id).unwrap_err(), refused);
+    let error = f.core.mark_interrupted(id).unwrap_err();
+    assert!(error.contains("less than five minutes ago"), "{error}");
+
+    // The Studio's battery died long ago: its marker has not moved since.
+    fs::write(
+        meeting.folder.join(mneme_store::RECORDING_MARKER),
+        r#"{"device":"studio-id","name":"Mac Studio","seen":"2026-01-01T09:00:00+00:00"}"#,
+    )
+    .unwrap();
+    assert!(
+        f.core.list_meetings().unwrap()[0]
+            .recording_on
+            .as_ref()
+            .unwrap()
+            .stale
+    );
+
+    let closed = f.core.mark_interrupted(id).unwrap();
+
+    assert_eq!(closed.summary.status, "interrupted");
+    assert_eq!(closed.summary.recording_on, None);
+    assert!(!closed.read_only);
+    assert_eq!(
+        on_disk.meeting(&meeting.id).unwrap().status,
+        MeetingStatus::Interrupted
+    );
+    f.core.save_notes(id, "- picked up here\n").unwrap();
+    assert_eq!(
+        f.core.mark_interrupted(id).unwrap_err(),
+        "This meeting is no longer being recorded."
+    );
+}
+
+#[test]
+fn a_meeting_this_mac_records_carries_its_device_in_the_marker() {
+    let f = Fixture::new(&["small"], NEVER, |_| {});
+    let id = f.core.start_meeting().unwrap().summary.id;
+
+    let store = Store::open(Fixture::meetings_root(&f.dir)).unwrap();
+    let meeting = store.meeting(&MeetingId::from(id.as_str())).unwrap();
+    let recorder = meeting.recorder.clone().unwrap();
+    assert_eq!(recorder.device, Fixture::this_device(&f.dir).id);
+    // Not another Mac's, so the window may edit it.
+    let read = f.core.get_meeting(&id).unwrap();
+    assert!(!read.read_only);
+    assert_eq!(read.summary.recording_on, None);
+    assert_eq!(
+        f.core.mark_interrupted(&id).unwrap_err(),
+        "This meeting is being recorded on this Mac."
+    );
+
+    f.core.stop_meeting().unwrap();
+    assert!(!meeting.folder.join(mneme_store::RECORDING_MARKER).exists());
 }
 
 #[test]

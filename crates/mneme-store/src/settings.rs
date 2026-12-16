@@ -109,6 +109,10 @@ const KEY_APPROVED_HOSTS: &str = "approvedHosts";
 const KEY_UPDATE_CHECKS: &str = "updateChecks";
 const KEY_UPDATE_BETAS: &str = "updateBetas";
 const KEY_SKIPPED_VERSION: &str = "skippedVersion";
+const KEY_DEVICE_ID: &str = "deviceId";
+
+/// The longest device id read from the file. A UUID is 36 characters.
+const MAX_DEVICE_ID_CHARS: usize = 64;
 
 /// How many names are tried for a file moved aside: `.bad`, then `.bad.2`
 /// to `.bad.999`.
@@ -551,6 +555,30 @@ impl SettingsStore {
         })
     }
 
+    /// This Mac's device id (issue 058): a random UUID made the first time
+    /// it is asked for and kept in the file as `deviceId`, so every launch
+    /// on this Mac gets the same one. It marks the meetings this Mac
+    /// records; see `mneme_store::Device`. It is not one of the
+    /// [`Settings`] and no patch changes it.
+    ///
+    /// A value in the file that is not usable text (empty, too long, with
+    /// control characters, or not text at all) is replaced by a new id.
+    ///
+    /// # Errors
+    ///
+    /// As [`update`](Self::update), when a new id had to be saved and could
+    /// not be. Nothing changed then; the next call makes another id.
+    pub fn device_id(&self) -> Result<String> {
+        let fresh = uuid::Uuid::new_v4().hyphenated().to_string();
+        self.change(|document| {
+            if device_id_of(document).is_none() {
+                document.insert(KEY_DEVICE_ID.to_owned(), Value::String(fresh));
+            }
+            Ok(())
+        })?;
+        Ok(device_id_of(&self.lock().document).expect("a usable id was saved above"))
+    }
+
     /// Applies `edit` to a copy of the document, saves it if it changed,
     /// and returns the settings now in effect. Nothing changes on error.
     fn change(&self, edit: impl FnOnce(&mut Map<String, Value>) -> Result<()>) -> Result<Settings> {
@@ -819,6 +847,15 @@ fn text_of(
             None
         }
     }
+}
+
+/// The device id in the document, when it is usable text.
+fn device_id_of(document: &Map<String, Value>) -> Option<String> {
+    let id = document.get(KEY_DEVICE_ID)?.as_str()?.trim();
+    let usable = !id.is_empty()
+        && id.chars().count() <= MAX_DEVICE_ID_CHARS
+        && !id.chars().any(char::is_control);
+    usable.then(|| id.to_owned())
 }
 
 fn kind_of(value: &Value) -> &'static str {

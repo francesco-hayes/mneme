@@ -3,8 +3,6 @@
 //! The area crates' own types do not derive `serde`; they are mapped here.
 //! Field names serialize in camelCase, exactly as the contract spells them.
 
-use std::path::Path;
-
 use mneme_store as store;
 use mneme_transcribe as transcribe;
 use serde::Serialize;
@@ -37,27 +35,56 @@ pub struct MeetingSummary {
     pub collection: Option<String>,
     /// The meeting folder has an `enhanced.md`.
     pub has_enhanced: bool,
+    /// Set while another Mac is recording the meeting (issue 058). Its
+    /// `status` then reads `interrupted`, as for any recording this run of
+    /// the app is not making; this says why it is not one.
+    pub recording_on: Option<RecordingOn>,
+}
+
+/// Which Mac is recording a meeting, as its `.recording` marker says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingOn {
+    /// The Mac's name; empty when unknown ("another Mac").
+    pub name: String,
+    /// RFC 3339: when that Mac last said it was recording. `None` when its
+    /// marker could not be read.
+    pub last_seen: Option<String>,
+    /// It has been quiet for five minutes or more, so the user may mark the
+    /// meeting interrupted from here.
+    pub stale: bool,
 }
 
 impl MeetingSummary {
     /// `live` says whether this run of the app is recording the meeting. A
-    /// meeting that is `recording` on disk with nothing recording it (its
-    /// recovery failed) is shown as interrupted, never as live.
-    /// `root` is the meetings root, which says whether the meeting's folder
-    /// is in a collection.
-    pub fn from_store(summary: &store::MeetingSummary, root: &Path, live: bool) -> Self {
+    /// meeting that is `recording` on disk with nothing here recording it is
+    /// shown as interrupted, never as live: either its recovery failed, or
+    /// another Mac is recording it, which `recording_on` says. The store
+    /// says whether the meeting's folder is in a collection and whether
+    /// another Mac is recording it.
+    pub fn from_store(summary: &store::MeetingSummary, store: &store::Store, live: bool) -> Self {
         let status = match summary.status {
             store::MeetingStatus::Recording if !live => STATUS_INTERRUPTED,
             status => status.as_str(),
         };
+        let recording_on = summary
+            .recorder
+            .as_ref()
+            .filter(|_| !live && store.recording_elsewhere(summary))
+            .map(|recorder| RecordingOn {
+                name: recorder.name.clone(),
+                last_seen: recorder.seen.map(|seen| seen.to_rfc3339()),
+                stale: recorder.is_quiet(store::StartTime::now_local()),
+            });
         Self {
             id: summary.id.as_str().to_owned(),
             title: summary.title.clone(),
             started_at: summary.started_at.to_rfc3339(),
             duration_secs: summary.duration_secs,
             status,
-            collection: summary.collection(root).map(str::to_owned),
+            collection: summary.collection(store.root()).map(str::to_owned),
             has_enhanced: summary.has_enhanced,
+            recording_on,
         }
     }
 }
@@ -72,17 +99,22 @@ pub struct Meeting {
     pub folder_path: String,
     /// An `EnhanceStatus`: `none`, `running`, `done` or `outOfDate`.
     pub enhanced: &'static str,
+    /// Nothing about the meeting can be changed from here: another Mac is
+    /// recording it (`recording_on`).
+    pub read_only: bool,
 }
 
 impl Meeting {
     pub fn from_store(
         meeting: &store::Meeting,
-        root: &Path,
+        store: &store::Store,
         live: bool,
         enhanced: &'static str,
     ) -> Self {
+        let summary = MeetingSummary::from_store(&meeting.summary, store, live);
         Self {
-            summary: MeetingSummary::from_store(&meeting.summary, root, live),
+            read_only: summary.recording_on.is_some(),
+            summary,
             notes: meeting.notes.clone(),
             transcript_line_count: meeting.transcript_line_count,
             folder_path: meeting.summary.folder.to_string_lossy().into_owned(),
@@ -479,11 +511,17 @@ mod tests {
                 status: STATUS_RECORDING,
                 collection: Some("Acme".into()),
                 has_enhanced: true,
+                recording_on: Some(RecordingOn {
+                    name: "MacBook Air".into(),
+                    last_seen: Some("2026-11-12T10:05:00+01:00".into()),
+                    stale: false,
+                }),
             },
             notes: "n".into(),
             transcript_line_count: 2,
             folder_path: "/tmp/x".into(),
             enhanced: ENHANCE_OUT_OF_DATE,
+            read_only: true,
         };
         assert_eq!(
             serde_json::to_value(&meeting).unwrap(),
@@ -491,7 +529,12 @@ mod tests {
                 "id": "m1", "title": "Weekly", "startedAt": "2026-11-12T10:00:00+01:00",
                 "durationSecs": null, "status": "recording", "collection": "Acme",
                 "hasEnhanced": true, "notes": "n", "transcriptLineCount": 2,
-                "folderPath": "/tmp/x", "enhanced": "outOfDate"
+                "folderPath": "/tmp/x", "enhanced": "outOfDate",
+                "recordingOn": {
+                    "name": "MacBook Air", "lastSeen": "2026-11-12T10:05:00+01:00",
+                    "stale": false
+                },
+                "readOnly": true
             })
         );
         assert_eq!(

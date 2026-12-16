@@ -16,6 +16,7 @@ use crate::meeting::{
 };
 use crate::meeting_file::read_meeting_text;
 use crate::naming::{MAX_FOLDER_NUMBER, normalize_title, numbered_folder_name};
+use crate::recorder::{Device, remove_marker, write_marker};
 use crate::safe_write::{PendingWrite, safe_write, sync_dir};
 use crate::time::StartTime;
 
@@ -35,6 +36,10 @@ use crate::time::StartTime;
 ///   [`recover`](Self::recover) can never mistake a meeting that is being
 ///   recorded for one a crash left behind.
 ///
+/// It also knows which Mac it runs on ([`Device`]): the meetings it records
+/// carry a `.recording` marker naming it, and a meeting whose marker names
+/// another Mac is left alone (see [`recording_elsewhere`](Self::recording_elsewhere)).
+///
 /// The store knows nothing about where the root should be; the caller passes
 /// the path. Open one `Store` per root and share it (`&Store` is enough, all
 /// methods take `&self`, and it is `Send + Sync`): its lock is what keeps
@@ -52,6 +57,9 @@ pub struct Store {
     /// Ids of the meetings this value created. They are being recorded, or
     /// were, by this run of the app; recovery leaves them alone.
     created: Mutex<HashSet<MeetingId>>,
+    /// The Mac this store runs on, written into the marker of each meeting
+    /// it records.
+    device: Device,
 }
 
 /// What a new meeting starts with.
@@ -80,7 +88,18 @@ pub struct FinishedMeeting {
 
 impl Store {
     /// Opens the store on `root`, creating the folder if it is missing.
+    ///
+    /// The store runs as [`Device::default`], so every store opened this
+    /// way counts as the same Mac. The app uses [`open_as`](Self::open_as)
+    /// with this Mac's own device.
     pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
+        Self::open_as(root, Device::default())
+    }
+
+    /// Opens the store on `root` as this Mac, `device`, creating the folder
+    /// if it is missing. Pass the same device id on every launch: a meeting
+    /// whose marker names this id was recorded here, and a crash left it.
+    pub fn open_as(root: impl Into<PathBuf>, device: Device) -> Result<Self> {
         let root = root.into();
         fs::create_dir_all(&root).map_err(|err| Error::io(&root, err))?;
         Ok(Self {
@@ -88,7 +107,13 @@ impl Store {
             lock: Arc::new(Mutex::new(())),
             hints: FolderHints::default(),
             created: Mutex::new(HashSet::new()),
+            device,
         })
+    }
+
+    /// The Mac this store runs on.
+    pub fn device(&self) -> &Device {
+        &self.device
     }
 
     /// The folder that holds the meeting folders.
@@ -100,9 +125,10 @@ impl Store {
     ///
     /// The folder is `YYYY-MM-DD HHMM Meeting`, from the start time's local
     /// wall clock. It gets a `notes.md` with frontmatter and an empty body,
-    /// an empty `transcript.md` and an empty `notes-timeline.jsonl`. The
-    /// meeting starts with a fresh id, the default display title, and status
-    /// `recording`.
+    /// an empty `transcript.md`, an empty `notes-timeline.jsonl` and a
+    /// `.recording` marker naming this store's device, seen at the start
+    /// time. The meeting starts with a fresh id, the default display title,
+    /// and status `recording`.
     ///
     /// If that folder name is taken, as it is for a second meeting started
     /// in the same minute, the new folder is `YYYY-MM-DD HHMM Meeting 2`,
@@ -151,10 +177,11 @@ impl Store {
             language: new.language.filter(|language| !language.is_empty()),
             folder: PathBuf::new(),
             has_enhanced: false,
+            recorder: None,
         };
         summary.folder = create_free_folder(&parent, &summary.expected_folder_name())?;
 
-        if let Err(err) = write_new_meeting_files(&summary) {
+        if let Err(err) = write_new_meeting_files(&mut summary, &self.device) {
             // The folder was created just above and holds nothing but what
             // this call put there.
             let _ = fs::remove_dir_all(&summary.folder);
@@ -219,6 +246,7 @@ impl Store {
         let _guard = self.lock();
         let folder = self.find_folder(id)?;
         let mut open = load(&folder)?;
+        self.refuse_elsewhere(&open.summary)?;
 
         open.summary.title = title;
         open.summary.title_edited = true;
@@ -252,11 +280,13 @@ impl Store {
     /// [`FinishedMeeting::rename_error`] instead of as an error.
     ///
     /// Fails with [`Error::NotRecording`] if the meeting is not recording,
-    /// so a duration that was already saved is never overwritten.
+    /// so a duration that was already saved is never overwritten, and with
+    /// [`Error::RecordingElsewhere`] if another Mac is recording it.
     pub fn finish_meeting(&self, id: &MeetingId, duration_secs: u64) -> Result<FinishedMeeting> {
         let _guard = self.lock();
         let folder = self.find_folder(id)?;
         let open = load(&folder)?;
+        self.refuse_elsewhere(&open.summary)?;
         if open.summary.status != MeetingStatus::Recording {
             return Err(Error::NotRecording {
                 id: open.summary.id,
@@ -266,8 +296,8 @@ impl Store {
         self.close(open, duration_secs, MeetingStatus::Complete)
     }
 
-    /// Ends a recording with the given final status. The caller holds the
-    /// lock.
+    /// Ends a recording with the given final status, and removes its
+    /// `.recording` marker. The caller holds the lock.
     pub(crate) fn close(
         &self,
         mut open: OpenNotes,
@@ -280,6 +310,10 @@ impl Store {
             .set(KEY_DURATION, &format_duration(open.summary.duration_secs));
         open.doc.set(KEY_STATUS, status.as_str());
         open.save()?;
+        // After the status, so no moment has a `recording` meeting without
+        // its marker.
+        remove_marker(&open.summary.folder);
+        open.summary.recorder = None;
 
         let rename_error = self.apply_pending_rename(&mut open.summary).err();
         Ok(FinishedMeeting {
@@ -402,10 +436,12 @@ fn create_free_folder(root: &Path, name: &str) -> Result<PathBuf> {
     })
 }
 
-/// Writes the three files of a new meeting into its (empty) folder.
-/// `notes.md` goes last: a folder is a meeting once it has one, and by then
-/// the other two exist.
-fn write_new_meeting_files(summary: &MeetingSummary) -> Result<()> {
+/// Writes the files of a new meeting into its (empty) folder: the
+/// transcript, the timeline, the `.recording` marker for `device`, and
+/// `notes.md` last. A folder is a meeting once it has a `notes.md`, and by
+/// then the others exist, so no other Mac ever sees this recording without
+/// its marker. Sets `summary.recorder`.
+fn write_new_meeting_files(summary: &mut MeetingSummary, device: &Device) -> Result<()> {
     for path in [summary.transcript_path(), summary.timeline_path()] {
         OpenOptions::new()
             .write(true)
@@ -413,6 +449,7 @@ fn write_new_meeting_files(summary: &MeetingSummary) -> Result<()> {
             .open(&path)
             .map_err(|err| Error::io(&path, err))?;
     }
+    summary.recorder = Some(write_marker(&summary.folder, device, summary.started_at)?);
     let notes = summary.notes_path();
     safe_write(&notes, summary.to_new_notes().render().as_bytes())
         .map_err(|err| Error::io(&notes, err))
