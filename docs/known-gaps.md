@@ -29,11 +29,12 @@ Decided by Francesco on 2026-11-24: the two-hour backlog limit stays, to protect
 
 ## Fixed on 2026-12-16 (issue 058, not yet seen in the real app)
 
+- **Use with care.** Using one meetings folder from more than one Mac is experimental. It shipped in 0.8.0-beta.3 after passing its automated tests on a Mac, but before anyone tried it on two real Macs. Back up the meetings folder first and record on one Mac at a time. Stale writes, conflict copies and files that aren't downloaded are still open (PRD 08, 059–062).
 - A meeting another Mac is recording on a synced meetings folder is no longer marked interrupted when this Mac launches, and its notes, title and transcript are not written from here. It shows as "Recording on <Mac>", read-only, and once that Mac has been quiet for five minutes it can be marked interrupted, after a confirmation.
 - To check on two Macs with the meetings folder in iCloud Drive: record on one, launch Mneme on the other, and see "Recording on …" with nothing changed; stop on the first and see the meeting become editable on the second after iCloud syncs; force-quit mid-recording, wait five minutes, and mark it interrupted from the other Mac.
 - Not tested with Dropbox: only iCloud Drive is available for testing by hand (decided 2026-12-16).
 - Not checked: that `scutil --get ComputerName` gives the name shown in System Settings on every Mac, and that iCloud delivers the `.recording` file (a hidden file) like the others.
-- In the cloud build container (Linux, as root) the app crate was built with Metal switched off and the store's `a_save_that_cannot_write_its_temp_file_logs_nothing` test fails, because root can write to a read-only folder; the tray icon and updater tests fail there too. None of those files changed; all are for a Mac to confirm.
+- In the cloud build container (Linux, as root) the app crate was built with Metal switched off and the store's `a_save_that_cannot_write_its_temp_file_logs_nothing` test fails, because root can write to a read-only folder; the tray icon and updater tests fail there too. None of those files changed. On a Mac (2026-12-21) the store and app tests all pass, including the 11 two-Mac store tests, the two new app tests and the read-only-folder test. The tray icon test was catching a real icon bug, fixed separately (PR 21).
 
 ## Fixed on 2026-11-24 (issues 028–031, not yet seen in the real app)
 
