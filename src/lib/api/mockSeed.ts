@@ -5,6 +5,7 @@ import type {
   MeetingStatus,
   ModelInfo,
   NotesModelInfo,
+  RecordingOn,
   TranscriptLine,
 } from "./types";
 
@@ -37,6 +38,12 @@ export interface MockMeetingSeed {
   collection?: string | null;
   /** Enhanced notes it already has. Default: none. */
   enhanced?: MockEnhancedSeed;
+  /**
+   * Another Mac on the synced meetings folder is recording it (issue 058):
+   * read-only here. Give it `status: "interrupted"`, as the backend shows
+   * a recording this Mac is not making. Default: none.
+   */
+  recordingOn?: RecordingOn;
 }
 
 /**
@@ -359,6 +366,45 @@ export function seedMeetings(now: Date): MockMeetingSeed[] {
         "# Quarterly planning\n\n1. Ship the MVP\n2. Benchmark the larger models\n",
       transcript: generateTranscript(214, 14),
     },
+  ];
+}
+
+/**
+ * The default seed plus two meetings another Mac is recording on a synced
+ * meetings folder (issue 058): one on the Mac Studio, heard from a moment
+ * ago, and one on the MacBook Air, whose battery died two hours ago.
+ */
+export function seedMeetingsOnAnotherMac(now: Date): MockMeetingSeed[] {
+  return [
+    {
+      id: "mtg-studio-live",
+      title: "Customer call",
+      startedAt: new Date(now.getTime() - 20 * 60_000).toISOString(),
+      durationSecs: null,
+      status: "interrupted",
+      notes: "- Typed on the Mac Studio while it records\n",
+      transcript: generateTranscript(6, 10),
+      recordingOn: {
+        name: "Mac Studio",
+        lastSeen: new Date(now.getTime() - 20_000).toISOString(),
+        stale: false,
+      },
+    },
+    {
+      id: "mtg-air-quiet",
+      title: "Hiring sync",
+      startedAt: new Date(now.getTime() - 2.5 * HOUR).toISOString(),
+      durationSecs: null,
+      status: "interrupted",
+      notes: "# Hiring sync\n\n- Two candidates for the final round\n",
+      transcript: generateTranscript(9, 30),
+      recordingOn: {
+        name: "MacBook Air",
+        lastSeen: new Date(now.getTime() - 2 * HOUR).toISOString(),
+        stale: true,
+      },
+    },
+    ...seedMeetings(now),
   ];
 }
 

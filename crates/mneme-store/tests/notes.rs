@@ -150,10 +150,15 @@ fn a_saved_body_is_read_back_and_sits_right_after_the_frontmatter() {
         store.notes(&meeting.id).unwrap(),
         "## Standup\n\n- one\n- two\n"
     );
-    // Only the three files: no temp file is left behind.
+    // Only the four files: no temp file is left behind.
     assert_eq!(
         names_in(&meeting.folder),
-        ["notes-timeline.jsonl", "notes.md", "transcript.md"]
+        [
+            ".recording",
+            "notes-timeline.jsonl",
+            "notes.md",
+            "transcript.md"
+        ]
     );
     // The meeting itself is unchanged.
     assert_eq!(store.meeting(&meeting.id).unwrap(), meeting);
@@ -295,7 +300,7 @@ fn saving_the_body_that_was_read_changes_nothing_on_disk() {
         assert_eq!(file_identity(&meeting.notes_path()), identity);
         assert_eq!(saved.timeline_entries, 0);
         assert_eq!(text_of(&meeting.timeline_path()), "");
-        assert_eq!(names_in(&meeting.folder).len(), 3);
+        assert_eq!(names_in(&meeting.folder).len(), 4);
     }
 }
 
@@ -941,7 +946,7 @@ fn saves_and_renames_from_two_threads_both_survive() {
     assert!(now.title_edited);
     assert_eq!(store.notes(&meeting.id).unwrap(), body);
     assert_eq!(timeline(&meeting).len(), ROUNDS);
-    assert_eq!(names_in(&meeting.folder).len(), 3);
+    assert_eq!(names_in(&meeting.folder).len(), 4);
 }
 
 #[test]

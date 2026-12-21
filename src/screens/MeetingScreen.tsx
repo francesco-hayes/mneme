@@ -22,6 +22,7 @@ import { MeetingNotes } from "./meeting/MeetingNotes";
 import { announceTitle } from "./meeting/notesAutosave";
 import { type NotesSide, NotesSwitch } from "./meeting/NotesSwitch";
 import notices from "./meeting/notices.module.css";
+import { RecordingElsewhere } from "./meeting/RecordingElsewhere";
 import { TitleField } from "./meeting/TitleField";
 import { TranscriptButton } from "./meeting/TranscriptButton";
 import { TranscriptPane } from "./meeting/TranscriptPane";
@@ -48,6 +49,11 @@ import styles from "./MeetingScreen.module.css";
  * Enhance notes sits beside the Transcript button. Once a meeting has
  * enhanced notes, or they are being written, a switch above the editor goes
  * between My notes and Enhanced; Enhanced is the side that opens.
+ *
+ * A meeting that another Mac on a synced meetings folder is recording
+ * (`readOnly`, issue 058) opens with its notes and title shown but not
+ * editable, no Enhance, and a line saying which Mac has it. Marking it
+ * interrupted from there reads it again, now editable.
  */
 export function MeetingScreen({ meetingId }: { meetingId: string }) {
   const load = useCallback(() => api.getMeeting(meetingId), [meetingId]);
@@ -73,12 +79,33 @@ export function MeetingScreen({ meetingId }: { meetingId: string }) {
       </Screen>
     );
   }
-  return <MeetingView opened={meeting.data} />;
+  return (
+    <MeetingView
+      // The editor and title read whether they are editable once: a meeting
+      // that stops being read-only is opened afresh.
+      key={editableKey(meeting.data)}
+      opened={meeting.data}
+      onReload={meeting.reload}
+    />
+  );
+}
+
+/** A key that changes when the meeting stops being read-only. */
+function editableKey(meeting: Meeting): string {
+  return meeting.readOnly === true ? "read-only" : "editable";
 }
 
 /** The view of a meeting that has been read. `opened` is the copy it opened with. */
-function MeetingView({ opened }: { opened: Meeting }) {
+function MeetingView({
+  opened,
+  onReload,
+}: {
+  opened: Meeting;
+  onReload: () => void;
+}) {
   const meetingId = opened.id;
+  // Another Mac is recording it: shown, not changed.
+  const readOnly = opened.readOnly === true;
   const { phase, isLive, meeting, lineCount } = useMeetingPhase(opened);
   const transcript = useTranscript(meetingId);
   const { state: recording, isActive: anyRecording } = useRecording();
@@ -199,6 +226,7 @@ function MeetingView({ opened }: { opened: Meeting }) {
           initialTitle={opened.title}
           onError={setRenameError}
           onDone={() => editor.current?.focus()}
+          readOnly={readOnly}
         />
       }
       actions={
@@ -215,13 +243,15 @@ function MeetingView({ opened }: { opened: Meeting }) {
               <Button variant="plain" onClick={() => void showInFinder()}>
                 Show in Finder
               </Button>
-              <EnhanceButton
-                hasEnhanced={hasEnhanced}
-                outOfDate={enhanced === "outOfDate"}
-                block={enhanceBlock}
-                busy={enhanceAction.busy}
-                onClick={() => void enhanceAction.enhance()}
-              />
+              {!readOnly && (
+                <EnhanceButton
+                  hasEnhanced={hasEnhanced}
+                  outOfDate={enhanced === "outOfDate"}
+                  block={enhanceBlock}
+                  busy={enhanceAction.busy}
+                  onClick={() => void enhanceAction.enhance()}
+                />
+              )}
               <TranscriptButton
                 ref={transcriptButton}
                 lineCount={knownLineCount}
@@ -254,7 +284,15 @@ function MeetingView({ opened }: { opened: Meeting }) {
               <span className="selectable">{channelWarning}</span>
             </div>
           )}
-          {isAfter && meeting.status === "interrupted" && (
+          {readOnly && opened.recordingOn && (
+            <RecordingElsewhere
+              meetingId={meetingId}
+              title={opened.title}
+              on={opened.recordingOn}
+              onMarked={onReload}
+            />
+          )}
+          {isAfter && !readOnly && meeting.status === "interrupted" && (
             <p role="note" className={cx(notices.notice, notices.quiet)}>
               The recording ended unexpectedly. The transcript may be
               incomplete.
@@ -299,6 +337,7 @@ function MeetingView({ opened }: { opened: Meeting }) {
               // A meeting that is being recorded is one to write in.
               autoFocus={opened.status === "recording"}
               editorRef={editor}
+              readOnly={readOnly}
             />
           </div>
           {showSwitch && (

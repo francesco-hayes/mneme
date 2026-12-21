@@ -852,6 +852,42 @@ describe("controls", () => {
   });
 });
 
+describe("a meeting another Mac is recording (issue 058)", () => {
+  test("is read-only and can be marked interrupted only once that Mac is quiet", async () => {
+    const api = create(mockScenarios["other-mac"]);
+    const meetings = await api.listMeetings();
+    expect(meetings).toHaveLength(6);
+    const studio = await api.getMeeting("mtg-studio-live");
+    expect(studio.readOnly).toBe(true);
+    expect(studio.status).toBe("interrupted");
+    expect(studio.recordingOn).toMatchObject({
+      name: "Mac Studio",
+      stale: false,
+    });
+
+    const refused =
+      "This meeting is being recorded on Mac Studio. It can be changed here once that Mac stops recording.";
+    await expect(api.saveNotes(studio.id, "- here\n")).rejects.toThrow(refused);
+    await expect(api.renameMeeting(studio.id, "Here")).rejects.toThrow(refused);
+    await expect(api.deleteMeeting(studio.id)).rejects.toThrow(refused);
+    await expect(api.moveMeeting(studio.id, null)).rejects.toThrow(refused);
+    await expect(api.markInterrupted(studio.id)).rejects.toThrow(
+      "less than five minutes ago",
+    );
+
+    const air = await api.markInterrupted("mtg-air-quiet");
+    expect(air.readOnly).toBe(false);
+    expect(air.recordingOn).toBeNull();
+    expect(air.durationSecs).toBe(9 * 30);
+    await api.saveNotes(air.id, "- picked up\n");
+    await expect(api.markInterrupted(air.id)).rejects.toThrow(
+      "This meeting is no longer being recorded.",
+    );
+    // A meeting of this Mac's has nothing to mark.
+    expect((await api.getMeeting("mtg-standup")).readOnly).toBe(false);
+  });
+});
+
 describe("scenarios", () => {
   test("first-run has no model, no meetings and permissions not asked yet", async () => {
     const api = create(mockScenarios["first-run"]);

@@ -97,6 +97,9 @@ impl Store {
     /// crash leaves the old file or the new one. A body equal to the one on
     /// disk writes nothing.
     ///
+    /// Fails with [`Error::RecordingElsewhere`], and writes nothing, while
+    /// another Mac is recording the meeting.
+    ///
     /// While a meeting is recording use [`save_notes_at`](Self::save_notes_at)
     /// instead: lines saved through this method are never added to the
     /// timeline later, because later saves find them already on disk.
@@ -172,7 +175,9 @@ impl Store {
         // finish cannot land between the read and the write and be undone.
         let _guard = self.lock();
         let folder = self.find_folder(id)?;
-        let staged = stage_save(&folder, body, meeting_time_ms)?;
+        let staged = stage_save(&folder, body, meeting_time_ms, |meeting| {
+            self.refuse_elsewhere(meeting)
+        })?;
         let mut saved = staged.commit()?;
         // A folder is never renamed while files in it are being appended
         // to; the end of the recording applies it.
@@ -284,8 +289,14 @@ impl StagedSave {
 /// fails there must not have logged anything. The timeline comes before the
 /// rename so that a crash can repeat an entry but never drop one: the time a
 /// line was typed cannot be worked out afterwards.
-fn stage_save(folder: &Path, body: &str, meeting_time_ms: Option<u64>) -> Result<StagedSave> {
+fn stage_save(
+    folder: &Path,
+    body: &str,
+    meeting_time_ms: Option<u64>,
+    check: impl FnOnce(&MeetingSummary) -> Result<()>,
+) -> Result<StagedSave> {
     let mut open = store::load(folder)?;
+    check(&open.summary)?;
 
     // The title follows the notes while it is untouched or still the old
     // heading. See `Store::save_notes`.
@@ -608,7 +619,7 @@ mod tests {
 
         // A save that stops after the temp file is written and before it is
         // renamed over notes.md. A crash runs no destructor.
-        let staged = stage_save(&meeting.folder, "- first\n- second\n", None).unwrap();
+        let staged = stage_save(&meeting.folder, "- first\n- second\n", None, |_| Ok(())).unwrap();
         let temp = staged.pending.as_ref().unwrap().temp_path().to_owned();
         std::mem::forget(staged);
 
@@ -624,7 +635,8 @@ mod tests {
                 .unwrap()
                 .ends_with("---\n- first\n- second\n")
         );
-        assert_eq!(names_in(&meeting.folder).len(), 4);
+        // notes.md, transcript, timeline, the .recording marker and the temp.
+        assert_eq!(names_in(&meeting.folder).len(), 5);
 
         // The meeting is still readable and the next save goes through.
         assert_eq!(store.meeting(&meeting.id).unwrap(), meeting);
@@ -645,7 +657,10 @@ mod tests {
 
         // Crash after the timeline entry is on disk, before notes.md is
         // replaced.
-        let staged = stage_save(&meeting.folder, "- first\n- second\n", Some(5_000)).unwrap();
+        let staged = stage_save(&meeting.folder, "- first\n- second\n", Some(5_000), |_| {
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(staged.saved.timeline_entries, 1);
         std::mem::forget(staged);
 

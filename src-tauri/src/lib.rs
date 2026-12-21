@@ -130,6 +130,7 @@ pub fn run() {
             commands::rename_meeting,
             commands::show_in_finder,
             commands::delete_meeting,
+            commands::mark_interrupted,
             commands::move_meeting,
             commands::list_collections,
             commands::create_collection,

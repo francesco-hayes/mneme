@@ -133,6 +133,10 @@ impl Host for TauriHost {
         move_to_trash(path)
     }
 
+    fn computer_name(&self) -> String {
+        computer_name()
+    }
+
     fn open_privacy_settings(&self, kind: PermissionKind) -> Result<()> {
         open(&[kind.settings_url().as_ref()])
     }
@@ -260,6 +264,26 @@ fn notes_keys() -> &'static dyn KeyStore {
         }
     }
     &NoKeys
+}
+
+/// The Mac's name from System Settings, General, Sharing, as `scutil`
+/// reads it from the local configuration. No network lookup, unlike
+/// `NSHost`. Empty when it cannot be read.
+#[cfg(target_os = "macos")]
+fn computer_name() -> String {
+    std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|name| name.trim().to_owned())
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn computer_name() -> String {
+    String::new()
 }
 
 /// Moves `path` to the user's Trash with `NSFileManager`, as Finder's Move

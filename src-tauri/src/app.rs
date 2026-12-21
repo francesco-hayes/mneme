@@ -20,8 +20,8 @@ use mneme_pipeline::{
     SessionSummary, Transcriber,
 };
 use mneme_store::{
-    MeetingId, NewMeeting, Patch, SETTINGS_FILE, Settings, SettingsPatch, SettingsStore, StartTime,
-    Store,
+    Device, MARKER_INTERVAL, MeetingId, NewMeeting, Patch, SETTINGS_FILE, Settings, SettingsPatch,
+    SettingsStore, StartTime, Store,
 };
 use mneme_transcribe::ModelStore;
 
@@ -81,6 +81,24 @@ fn msg(error: impl Display) -> String {
     error.to_string()
 }
 
+/// A store error as the window shows it. Another Mac recording the meeting
+/// is said in words, without the meeting's id; anything else as [`msg`].
+fn store_msg(error: mneme_store::Error) -> String {
+    match error {
+        mneme_store::Error::RecordingElsewhere { name, .. } => {
+            let mac = if name.is_empty() {
+                "another Mac"
+            } else {
+                name.as_str()
+            };
+            format!(
+                "This meeting is being recorded on {mac}. It can be changed here once that Mac stops recording."
+            )
+        }
+        error => msg(error),
+    }
+}
+
 fn log(message: impl Display) {
     eprintln!("mneme: {message}");
 }
@@ -138,6 +156,13 @@ pub trait Host: Send + Sync + 'static {
     /// opened at `current`, and blocks until it is closed. `None` when
     /// nothing was picked.
     fn pick_meetings_folder(&self, current: &Path) -> Option<PathBuf>;
+    /// This Mac's name as the user sees it (System Settings, General,
+    /// Sharing), such as `MacBook Air`. Written into the `.recording`
+    /// marker of the meetings it records, so another Mac can say who is
+    /// recording. Empty when it cannot be read.
+    fn computer_name(&self) -> String {
+        String::new()
+    }
     /// Asks GitHub for Mneme's published releases (issue 046). Called only
     /// when the user turned the automatic check on or pressed Check now.
     fn fetch_releases(&self) -> Result<Vec<mneme_update_check::Release>>;
@@ -379,7 +404,8 @@ impl AppCore {
         for warning in warnings {
             log(format_args!("settings: {warning}"));
         }
-        let store = open_store(&settings.get().meetings_root)?;
+        let device = this_device(&settings, host.as_ref());
+        let store = open_store(&settings.get().meetings_root, device)?;
         let microphone = MicChoice::new(settings.get().microphone_id);
         Ok(Arc::new_cyclic(|me| Self {
             host,
@@ -457,7 +483,7 @@ impl AppCore {
         let live = self.live(id).is_some();
         Ok(dto::Meeting::from_store(
             &meeting,
-            store.root(),
+            store,
             live,
             self.enhance_status(store, id, live),
         ))
@@ -475,9 +501,7 @@ impl AppCore {
         Ok(list
             .meetings
             .iter()
-            .map(|m| {
-                dto::MeetingSummary::from_store(m, store.root(), live_id.as_ref() == Some(&m.id))
-            })
+            .map(|m| dto::MeetingSummary::from_store(m, &store, live_id.as_ref() == Some(&m.id)))
             .collect())
     }
 
@@ -508,9 +532,11 @@ impl AppCore {
         let saved = match &live {
             Some(live) => {
                 let at_ms = u64::try_from(live.session.elapsed().as_millis()).unwrap_or(u64::MAX);
-                live.store.save_notes_at(&id, notes, at_ms).map_err(msg)?
+                live.store
+                    .save_notes_at(&id, notes, at_ms)
+                    .map_err(store_msg)?
             }
-            None => self.store().save_notes(&id, notes).map_err(msg)?,
+            None => self.store().save_notes(&id, notes).map_err(store_msg)?,
         };
         if let Some(error) = &saved.timeline_error {
             log(format_args!("note timeline of {id}: {error}"));
@@ -523,7 +549,7 @@ impl AppCore {
         self.notes_saved(&id, enhanced_before);
         Ok(dto::MeetingSummary::from_store(
             &saved.meeting,
-            self.store().root(),
+            &self.store(),
             live.is_some(),
         ))
     }
@@ -535,10 +561,10 @@ impl AppCore {
         }
         let id = MeetingId::from(id);
         let store = self.store();
-        let summary = store.rename_meeting(&id, title).map_err(msg)?;
+        let summary = store.rename_meeting(&id, title).map_err(store_msg)?;
         Ok(dto::MeetingSummary::from_store(
             &summary,
-            store.root(),
+            &store,
             self.live(&id).is_some(),
         ))
     }
@@ -562,10 +588,59 @@ impl AppCore {
                 "This meeting is being recorded. Stop the recording before deleting it.".to_owned(),
             );
         }
-        let meeting = self.store().meeting(&id).map_err(msg)?;
+        let store = self.store();
+        let meeting = store.meeting(&id).map_err(msg)?;
+        // Another Mac is still writing to its folder.
+        if store.recording_elsewhere(&meeting) {
+            let name = meeting.recorder.map(|r| r.name).unwrap_or_default();
+            return Err(store_msg(mneme_store::Error::RecordingElsewhere {
+                id,
+                name,
+            }));
+        }
         self.host.trash(&meeting.folder)?;
         drop(recording);
         Ok(())
+    }
+
+    /// Closes a meeting that another Mac was recording and has gone quiet
+    /// for five minutes, as launch recovery closes this Mac's own: its
+    /// transcript is sorted, its duration set and its status set to
+    /// interrupted (issue 058). Only on the user's say-so, after the window
+    /// told them which Mac it was and when it was last heard from.
+    ///
+    /// Refused while that Mac was heard from in the last five minutes, and
+    /// for a meeting this Mac is recording.
+    pub fn mark_interrupted(&self, id: &str) -> Result<dto::Meeting> {
+        let id = MeetingId::from(id);
+        let recording = self.recording();
+        if recording.live().is_some_and(|live| live.meeting_id == id) {
+            return Err("This meeting is being recorded on this Mac.".to_owned());
+        }
+        let store = self.store();
+        let recovered = store
+            .mark_interrupted(&id, StartTime::now_local())
+            .map_err(|error| match error {
+                mneme_store::Error::RecordingElsewhere { name, .. } => {
+                    let mac = if name.is_empty() { "the other Mac" } else { name.as_str() };
+                    format!(
+                        "{mac} was still recording this meeting less than five minutes ago. Try again once it has been quiet for five minutes."
+                    )
+                }
+                mneme_store::Error::NotRecording { .. } => {
+                    "This meeting is no longer being recorded.".to_owned()
+                }
+                error => msg(error),
+            })?;
+        drop(recording);
+        log(format_args!(
+            "marked meeting {id} interrupted ({} transcript lines)",
+            recovered.transcript.lines
+        ));
+        if let Some(error) = &recovered.rename_error {
+            log(format_args!("renaming the folder of {id}: {error}"));
+        }
+        self.meeting_dto(&store, &id)
     }
 
     /// Moves a meeting into a collection, or out to the root with `None`.
@@ -582,11 +657,7 @@ impl AppCore {
         let store = self.store();
         let summary = store.move_meeting(&id, collection).map_err(msg)?;
         drop(recording);
-        Ok(dto::MeetingSummary::from_store(
-            &summary,
-            store.root(),
-            false,
-        ))
+        Ok(dto::MeetingSummary::from_store(&summary, &store, false))
     }
 
     // ---- Collections (folders of meetings) ----
@@ -907,6 +978,9 @@ impl AppCore {
         // The channels already reported as lost: each is said once.
         let mut lost: Vec<Speaker> = Vec::new();
         let mut next_tick = Instant::now() + self.tick;
+        // The meeting's `.recording` marker was written at its start.
+        let mut next_marker = Instant::now() + MARKER_INTERVAL;
+        let mut marker_failed = false;
         loop {
             let live = {
                 let mut recording = self.recording();
@@ -964,6 +1038,23 @@ impl AppCore {
                 status.end,
                 Some(EndReason::SourcesEnded | EndReason::CaptureFailed)
             );
+            // Tells another Mac on a synced meetings folder that this one is
+            // still recording (issue 058). A failure is logged once; the
+            // recording goes on regardless.
+            if Instant::now() >= next_marker {
+                next_marker = Instant::now() + MARKER_INTERVAL;
+                match live
+                    .store
+                    .touch_recording(meeting_id, StartTime::now_local())
+                {
+                    Ok(()) => marker_failed = false,
+                    Err(error) if !marker_failed => {
+                        marker_failed = true;
+                        log(format_args!("{meeting_id}: recording marker: {error}"));
+                    }
+                    Err(_) => {}
+                }
+            }
             if over || session.is_done() {
                 if status.end == Some(EndReason::SourcesEnded) {
                     log(format_args!(
@@ -1059,7 +1150,7 @@ impl AppCore {
         let meeting = live.store.load_meeting(id).map_err(msg)?;
         Ok(dto::Meeting::from_store(
             &meeting,
-            live.store.root(),
+            &live.store,
             false,
             self.enhance_status(&live.store, id, false),
         ))
@@ -1279,7 +1370,7 @@ impl AppCore {
         let before = self.settings.get().meetings_root;
         let after = self.settings.update(patch).map_err(msg)?;
         if after.meetings_root != before {
-            match open_store(&after.meetings_root) {
+            match open_store(&after.meetings_root, self.store().device().clone()) {
                 Ok(store) => *self.store.lock().unwrap_or_else(PoisonError::into_inner) = store,
                 Err(error) => {
                     let revert = SettingsPatch {
@@ -1397,12 +1488,32 @@ fn is_notes_model(id: &str) -> bool {
     mneme_transcribe::find_notes_model(id).is_some()
 }
 
-/// Opens the store on a meetings root and closes whatever a crashed run
-/// left as `recording` there, before anything is listed.
-fn open_store(root: &Path) -> Result<Arc<Store>> {
-    let store = Store::open(root).map_err(msg)?;
+/// This Mac as the store names it in the meetings it records: the device
+/// id kept in the settings and the Mac's name. If the id cannot be saved,
+/// this run uses one of its own: its meetings are its own until it quits,
+/// and the next launch treats them as another Mac's, which the user can
+/// mark interrupted.
+fn this_device(settings: &SettingsStore, host: &dyn Host) -> Device {
+    let id = settings.device_id().unwrap_or_else(|error| {
+        log(format_args!("device id: {error}"));
+        format!("unsaved-{}", std::process::id())
+    });
+    Device::new(id, host.computer_name())
+}
+
+/// Opens the store on a meetings root as `device` and closes whatever a
+/// crashed run on this Mac left as `recording` there, before anything is
+/// listed. Another Mac's recordings are left alone.
+fn open_store(root: &Path, device: Device) -> Result<Arc<Store>> {
+    let store = Store::open_as(root, device).map_err(msg)?;
     match store.recover() {
         Ok(report) => {
+            for meeting in &report.elsewhere {
+                log(format_args!(
+                    "meeting {} is being recorded on another Mac, left alone",
+                    meeting.id
+                ));
+            }
             for recovered in &report.recovered {
                 log(format_args!(
                     "recovered interrupted meeting {} ({} transcript lines)",

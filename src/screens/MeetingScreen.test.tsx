@@ -664,3 +664,105 @@ describe("the title from the notes", () => {
     expect(titleField().value).toBe("My own");
   });
 });
+
+describe("a meeting another Mac is recording (issue 058)", () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+  test("is shown read-only, with the Mac that has it, and no Enhance", async () => {
+    seedMeeting({
+      status: "interrupted",
+      durationSecs: null,
+      recordingOn: { name: "Mac Studio", lastSeen: ago(20_000), stale: false },
+    });
+    const save = vi.spyOn(mockApi, "saveNotes");
+    await openMeeting();
+
+    expect(
+      screen.getByText(
+        "Being recorded on Mac Studio. It can be changed here once that Mac stops recording.",
+      ),
+    ).toBeInTheDocument();
+    expect(notesEditor().state.readOnly).toBe(true);
+    expect(notesText()).toBe(NOTES);
+    expect(titleField().readOnly).toBe(true);
+    expect(screen.queryByRole("button", { name: /Enhance/ })).toBeNull();
+    // Not stale: nothing to mark yet, and it is not called interrupted.
+    expect(
+      screen.queryByRole("button", { name: /Mark as interrupted/ }),
+    ).toBeNull();
+    expect(screen.queryByText(/ended unexpectedly/)).toBeNull();
+
+    // Leaving the title field sends no rename; nothing is saved.
+    const rename = vi.spyOn(mockApi, "renameMeeting");
+    fireEvent.blur(titleField());
+    blurNotes();
+    await advance(PAUSE * 2);
+    expect(rename).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  test("once that Mac has gone quiet, can be marked interrupted and edited here", async () => {
+    seedMeeting({
+      status: "interrupted",
+      durationSecs: null,
+      recordingOn: {
+        name: "MacBook Air",
+        lastSeen: ago(2 * 60 * 60_000),
+        stale: true,
+      },
+    });
+    await openMeeting();
+    expect(
+      screen.getByText(
+        "Being recorded on MacBook Air, last heard from 2 hr ago. It can be changed here once that Mac stops recording.",
+      ),
+    ).toBeInTheDocument();
+
+    await click("Mark as interrupted…");
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Mark “Retro” as interrupted?",
+    });
+    expect(dialog).toHaveTextContent(
+      "Only do this if MacBook Air is not still recording it.",
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Mark as Interrupted" }),
+    );
+    await advance();
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText(/Being recorded on/)).toBeNull();
+    expect(notesEditor().state.readOnly).toBe(false);
+    expect(titleField().readOnly).toBe(false);
+    expect(screen.getByText(/ended unexpectedly/)).toBeInTheDocument();
+    expect((await mockApi.getMeeting("retro")).durationSecs).toBe(5);
+
+    typeInNotes("- picked up here\n");
+    await advance(PAUSE);
+    expect((await mockApi.getMeeting("retro")).notes).toContain(
+      "picked up here",
+    );
+  });
+
+  test("a mark that is refused says why and keeps the dialog open", async () => {
+    seedMeeting({
+      status: "interrupted",
+      durationSecs: null,
+      recordingOn: { name: "MacBook Air", lastSeen: ago(600_000), stale: true },
+    });
+    vi.spyOn(mockApi, "markInterrupted").mockRejectedValueOnce(
+      new Error(
+        "MacBook Air was still recording this meeting less than five minutes ago. Try again once it has been quiet for five minutes.",
+      ),
+    );
+    await openMeeting();
+
+    await click("Mark as interrupted…");
+    fireEvent.click(button("Mark as Interrupted"));
+    await advance();
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("less than five minutes ago");
+    expect(notesEditor().state.readOnly).toBe(true);
+  });
+});

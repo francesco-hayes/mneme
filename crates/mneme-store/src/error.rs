@@ -71,6 +71,12 @@ pub enum Error {
     #[error("meeting {id} is being recorded")]
     Recording { id: MeetingId },
 
+    /// Another Mac is recording the meeting, as its `.recording` marker
+    /// says, so this one does not change it. `name` is that Mac's name,
+    /// empty when unknown. Nothing was changed.
+    #[error("meeting {id} is being recorded on {}", mac_name(name))]
+    RecordingElsewhere { id: MeetingId, name: String },
+
     /// The meeting has no `enhanced.md`, so there are no enhanced notes to
     /// save an edit to. Nothing was changed.
     #[error("meeting {id} has no enhanced notes")]
@@ -126,6 +132,11 @@ fn folder_names(paths: &[PathBuf]) -> String {
         .map(|path| format!("\"{}\"", folder_name(path)))
         .collect();
     names.join(", ")
+}
+
+/// A Mac's name for a message: "another Mac" when it is not known.
+fn mac_name(name: &str) -> &str {
+    if name.is_empty() { "another Mac" } else { name }
 }
 
 fn folder_name(path: &Path) -> String {

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::error::FrontmatterError;
 use crate::frontmatter::{NotesFile, Scalar, quote};
 use crate::naming::{DEFAULT_FOLDER_TITLE, folder_name, sanitize_title};
+use crate::recorder::{Recorder, read_marker};
 use crate::time::StartTime;
 
 /// File in a meeting folder holding the frontmatter and the user's notes.
@@ -137,6 +138,12 @@ pub struct MeetingSummary {
     /// Whether the folder has an `enhanced.md`, as it was when the meeting
     /// was read. Its contents are not read for this.
     pub has_enhanced: bool,
+    /// For a meeting that is `recording`: which Mac its `.recording` marker
+    /// says is recording it, as it was when the meeting was read. `None`
+    /// when the meeting is not recording, or has no marker (it was started
+    /// before the marker existed). See
+    /// [`Store::recording_elsewhere`](crate::Store::recording_elsewhere).
+    pub recorder: Option<Recorder>,
 }
 
 /// One meeting in full, as the meeting view shows it: the summary, the
@@ -237,7 +244,8 @@ impl MeetingSummary {
     /// `id`, `date` and `status` are required. A missing `title` falls back
     /// to the default title for the start time, a missing `title_edited` to
     /// false, and the rest to `None`. `has_enhanced` is whether `folder` has
-    /// an `enhanced.md` now.
+    /// an `enhanced.md` now, and `recorder` what its `.recording` marker says
+    /// when the meeting is recording.
     pub(crate) fn from_notes(doc: &NotesFile, folder: &Path) -> Result<Self, FrontmatterError> {
         let id = required(doc, KEY_ID)?.text;
 
@@ -281,6 +289,9 @@ impl MeetingSummary {
             language: optional(doc, KEY_LANGUAGE)?.map(|scalar| scalar.text),
             folder: folder.to_owned(),
             has_enhanced: folder.join(ENHANCED_FILE).is_file(),
+            recorder: (status == MeetingStatus::Recording)
+                .then(|| read_marker(folder))
+                .flatten(),
         })
     }
 
@@ -519,6 +530,7 @@ mod tests {
             language: Some("auto".to_owned()),
             folder: PathBuf::from("/root/folder"),
             has_enhanced: false,
+            recorder: None,
         };
 
         let doc = summary.to_new_notes();

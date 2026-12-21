@@ -26,6 +26,11 @@
   color: var(--color-warning);
 }
 
+/* Another Mac is recording it: said plainly, without the live dot. */
+.elsewhere {
+  color: var(--color-text-secondary);
+}
+
 .collection {
   color: var(--color-text-tertiary);
 }

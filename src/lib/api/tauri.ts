@@ -86,6 +86,7 @@ export const tauriApi: Api = {
     call<MeetingSummary>("rename_meeting", { id, title }),
   showInFinder: (id) => call<void>("show_in_finder", { id }),
   deleteMeeting: (id) => call<void>("delete_meeting", { id }),
+  markInterrupted: (id) => call<Meeting>("mark_interrupted", { id }),
   moveMeeting: (id, collection) =>
     call<MeetingSummary>("move_meeting", { id, collection }),
   listCollections: () => call<string[]>("list_collections"),
