@@ -4,7 +4,10 @@ Both are macOS template images: black with an alpha channel, so the system
 tints them for light and dark menu bars. They differ in shape, not color:
 
   tray-idle.png       the meander line from the app icon
-  tray-recording.png  the same line with the middle dip filled solid
+  tray-recording.png  a solid rounded badge with the same line cut out of it
+
+The recording icon has to read as different at a glance in the menu bar, so
+it flips from line to solid badge rather than changing a detail of the line.
 
 Run from this folder: python3 make_tray_icons.py
 """
@@ -41,14 +44,20 @@ def stroke_rects(pts, half):
 
 
 LINE_RECTS = stroke_rects(meander_points(RUNS, C, C), LINE / 2)
-# The middle dip: between the two tall steps, from their tops down to the floor.
-_mid = len(RUNS) // 2
-_half = RUNS[_mid][0] / 2
-DIP = (C - _half, C + RUNS[_mid - 1][1] - LINE / 2, C + _half, C + RUNS[_mid][1])
+# The recording badge: full width, a little taller than the line, round corners.
+BADGE = (0, 4, SIZE, SIZE - 4, 5)
 
 
 def in_rects(x, y, rects):
     return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in rects)
+
+
+def in_round_rect(x, y, x0, y0, x1, y1, r):
+    if x < x0 or x > x1 or y < y0 or y > y1:
+        return False
+    cx = min(max(x, x0 + r), x1 - r)
+    cy = min(max(y, y0 + r), y1 - r)
+    return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 
 
 def idle(x, y):
@@ -56,7 +65,7 @@ def idle(x, y):
 
 
 def recording(x, y):
-    return in_rects(x, y, LINE_RECTS) or in_rects(x, y, [DIP])
+    return in_round_rect(x, y, *BADGE) and not in_rects(x, y, LINE_RECTS)
 
 
 def chunk(kind, data):
