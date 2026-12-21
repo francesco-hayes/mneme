@@ -36,7 +36,7 @@ There are no accounts, no telemetry and no cloud. Nothing leaves your Mac unless
 - **Both sides of the call.** Mneme records your microphone and the Mac's system audio as two separate channels, so every transcript line is labeled **Me** or **Them**. No bot joins your call.
 - **Notes beside the transcript.** Type your own notes in a Markdown editor while the transcript fills in out of view. A `# heading` in your notes becomes the meeting's title.
 - **Enhanced notes.** One click turns your rough notes and the transcript into clean notes with decisions and action items. It runs on a model on your Mac by default, or on a server you choose, such as LM Studio or Ollama. Your own notes are never changed.
-- **Plain files, no lock-in.** Each meeting is a folder with `notes.md` and `transcript.md`. Open them in any editor, sync them however you like, grep them, keep them forever.
+- **Plain files, no lock-in.** Each meeting is a folder with `notes.md` and `transcript.md`. Open them in any editor, sync them however you like, grep them, keep them forever. Using one meetings folder from more than one Mac (through iCloud Drive or Dropbox) is **experimental** for now: see [known gaps](docs/known-gaps.md#fixed-on-2026-12-16-issue-058-not-yet-seen-in-the-real-app).
 - **Crash-safe.** Every transcript line is written to disk as it arrives. If the Mac or the app quits mid-meeting, the meeting comes back marked as interrupted, with its transcript.
 - **Folders.** Group meetings by client, project or team from the sidebar.
 - **Stays out of the way.** Start and stop from the menu bar or a global shortcut, from any app.
