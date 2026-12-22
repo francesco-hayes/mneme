@@ -2,7 +2,7 @@
 
 Lets one person keep their meetings in a folder that iCloud Drive, Dropbox, Google Drive, OneDrive or Syncthing keeps in step between their Macs, so they can move to another Mac and find every meeting there. Closes the open decision "A meetings folder synced from another Mac" in [known-gaps.md](../docs/known-gaps.md). Proposed issues: 057–064 (renumbered on 2026-12-16: 049–056 went to work that shipped first).
 
-Status: draft, 2026-12-07; updated 2026-12-16. Issue 058 is built.
+Status: draft, 2026-12-07; updated 2026-12-16. Issue 058 is built. The rest (057, 059–064) is parked since 2026-12-22: search (PRD 09) comes first.
 
 ## Problem
 

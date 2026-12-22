@@ -13,6 +13,9 @@ One PRD per build area. Source of truth for scope is [mneme-scope.md](../mneme-s
 | [06](06-integration-and-finish.md) | Integration and finish: commands, menu bar, shortcut, permissions, signing | Build step 6; gap "Recording indicator" | 021–025, then 027–031, 033, 035, 045–047 |
 | [07](07-enhanced-notes.md) | Enhanced notes: a model on the Mac or a server the user picks turns notes + transcript into clean notes | Gaps "Enhanced notes (local LLM)", "Meeting title"; Architecture "Enhancement" | 037–044 |
 | [08](08-sync.md) | Meetings on more than one Mac: a folder the user's provider syncs, with recovery, stale writes, conflict copies and placeholders handled (draft) | Out of scope "any cloud sync" (narrowed 2026-12-07); known gap "A meetings folder synced from another Mac" | 057–064 |
+| [09](09-search.md) | Search across titles, folder names, notes, enhanced notes and transcripts, from a SQLite index that can be rebuilt from the folders (draft) | Gap "Basic search"; "Later index" | 065–069 |
+
+Later, not drafted: **a local AI to ask about meetings**. It answers from passages found by the search engine of PRD 09, with links to the lines it used. PRD 09, "Room for a local AI later", says what search does now to make way for it.
 
 ## Decisions these PRDs rely on
 
