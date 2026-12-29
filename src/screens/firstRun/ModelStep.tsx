@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import {
   Button,
+  Group,
   InlineError,
   ModelList,
   ModelRow,
@@ -8,6 +9,8 @@ import {
 } from "../../components";
 import { isDownloadActive } from "../../lib/models";
 import { useModelLibrary } from "../../state/modelLibrary";
+import { MeetingsFolderRow } from "../settings/MeetingsFolderRow";
+import { useSettingSaver } from "../settings/useSettingSaver";
 import styles from "./FirstRun.module.css";
 
 // A placeholder choice until the benchmark in issue 008 is finished: the
@@ -22,9 +25,13 @@ export const RECOMMENDED_MODEL_ID = "small.en";
  *
  * There is no Continue button: when the download finishes the library makes
  * the model the default, and `FirstRunScreen` moves on to the permissions.
+ *
+ * The meetings folder is under it, already filled in: nobody has to choose
+ * one, and Settings has the same row.
  */
-export function ModelStep() {
+export function ModelStep({ meetingsRoot }: { meetingsRoot: string }) {
   const library = useModelLibrary();
+  const meetingsFolder = useSettingSaver("meetingsRoot", meetingsRoot);
   const radioName = useId();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -121,6 +128,14 @@ export function ModelStep() {
             </Button>
           )}
         </div>
+      </Section>
+      <Section title="Meetings folder">
+        <Group>
+          <MeetingsFolderRow
+            folder={meetingsFolder}
+            description="Already have a Mneme folder? Choose it here. You can change this later in Settings."
+          />
+        </Group>
       </Section>
     </>
   );

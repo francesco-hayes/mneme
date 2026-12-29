@@ -959,7 +959,7 @@ describe("meetings folder", () => {
 
   test("shows the folder, and a folder picked is saved and shown", async () => {
     renderSettings();
-    expect(await screen.findByText("/Users/you/Documents/Mneme")).toBeVisible();
+    expect(await screen.findByText("/Users/you/Mneme")).toBeVisible();
     mockApi.mock.setNextMeetingsFolder("/Users/you/Notes/Meetings");
 
     await userEvent.click(await chooseButton());
@@ -978,9 +978,7 @@ describe("meetings folder", () => {
 
     await userEvent.click(await chooseButton());
 
-    expect((await savedSettings()).meetingsRoot).toBe(
-      "/Users/you/Documents/Mneme",
-    );
+    expect((await savedSettings()).meetingsRoot).toBe("/Users/you/Mneme");
   });
 
   test("is refused while a meeting is being recorded, and says why", async () => {
@@ -994,7 +992,7 @@ describe("meetings folder", () => {
         "Could not change the folder: The meetings folder cannot be changed while a meeting is being recorded.",
       ),
     ).toBeVisible();
-    expect(screen.getByText("/Users/you/Documents/Mneme")).toBeVisible();
+    expect(screen.getByText("/Users/you/Mneme")).toBeVisible();
     await mockApi.stopMeeting();
   });
 });

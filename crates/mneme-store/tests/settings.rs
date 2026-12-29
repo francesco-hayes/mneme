@@ -112,6 +112,24 @@ fn a_missing_folder_gives_the_defaults_and_is_created_by_the_first_save() {
 }
 
 #[test]
+fn the_default_meetings_root_can_be_saved_so_it_no_longer_follows_the_default() {
+    let (_dir, path) = data_dir();
+    let store = open_clean(&path);
+    assert!(!store.names_meetings_root());
+
+    let patch = SettingsPatch {
+        meetings_root: Patch::Set(DEFAULT_ROOT.into()),
+        ..SettingsPatch::default()
+    };
+    store.update(&patch).unwrap();
+    assert!(store.names_meetings_root());
+
+    let (reopened, _) = SettingsStore::open(&path, "/another/default").unwrap();
+    assert!(reopened.names_meetings_root());
+    assert_eq!(reopened.get().meetings_root, Path::new(DEFAULT_ROOT));
+}
+
+#[test]
 fn a_patch_that_changes_nothing_writes_nothing() {
     let (dir, path) = data_dir();
     let store = open_clean(&path);

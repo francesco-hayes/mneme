@@ -371,7 +371,7 @@ impl Host for TestHost {
     }
 }
 
-/// A temp app data folder and Documents folder, and a core opened on them.
+/// A temp app data folder and home folder, and a core opened on them.
 struct Fixture {
     dir: TempDir,
     host: Arc<TestHost>,
@@ -397,12 +397,12 @@ impl Fixture {
         dir.path().join("data")
     }
 
-    fn documents_dir(dir: &TempDir) -> PathBuf {
-        dir.path().join("Documents")
+    fn home_dir(dir: &TempDir) -> PathBuf {
+        dir.path().join("home")
     }
 
     fn meetings_root(dir: &TempDir) -> PathBuf {
-        Self::documents_dir(dir).join(MEETINGS_DIR)
+        Self::home_dir(dir).join(MEETINGS_DIR)
     }
 
     /// This Mac as the app in `dir` runs: the device id in its settings
@@ -441,7 +441,7 @@ impl Fixture {
             ModelStore::open_notes(Self::data_dir(&dir).join(NOTES_MODELS_DIR)).unwrap();
         let core = AppCore::open_with(
             &Self::data_dir(&dir),
-            &Self::documents_dir(&dir),
+            &Self::meetings_root(&dir),
             models,
             notes_models,
             Arc::clone(&host) as Arc<dyn Host>,
@@ -1059,7 +1059,7 @@ fn settings_are_checked_and_on_disk_when_the_update_returns() {
     // Durable: a store opened on the same file reads it back.
     let (reopened, _) = SettingsStore::open(
         Fixture::data_dir(&f.dir).join(SETTINGS_FILE),
-        Fixture::documents_dir(&f.dir).join(MEETINGS_DIR),
+        Fixture::home_dir(&f.dir).join(MEETINGS_DIR),
     )
     .unwrap();
     assert_eq!(reopened.get().default_model_id.as_deref(), Some("small"));
@@ -1094,6 +1094,117 @@ fn a_new_meetings_root_gets_its_own_store() {
     let meeting = f.core.start_meeting().unwrap();
     f.core.stop_meeting().unwrap();
     assert!(Path::new(&meeting.folder_path).starts_with(&elsewhere));
+}
+
+#[test]
+fn meetings_go_to_the_home_folder_unless_an_older_version_used_documents() {
+    let dir = TempDir::new().unwrap();
+    let (home, documents) = (dir.path().to_owned(), dir.path().join("Documents"));
+    let new = home.join(MEETINGS_DIR);
+    let old = documents.join(MEETINGS_DIR);
+    // No Documents folder known, none on disk, and none of ours in it.
+    assert_eq!(default_meetings_root(&home, None), new);
+    assert_eq!(default_meetings_root(&home, Some(&documents)), new);
+    fs::create_dir(&documents).unwrap();
+    assert_eq!(default_meetings_root(&home, Some(&documents)), new);
+    // A file of that name holds no meetings.
+    fs::write(&old, "").unwrap();
+    assert_eq!(default_meetings_root(&home, Some(&documents)), new);
+    fs::remove_file(&old).unwrap();
+
+    fs::create_dir(&old).unwrap();
+    assert_eq!(default_meetings_root(&home, Some(&documents)), old);
+}
+
+/// Opens a core on `f`'s app data again, as the next launch does.
+fn relaunch(f: &Fixture, default_root: &Path) -> Arc<AppCore> {
+    let data = Fixture::data_dir(&f.dir);
+    AppCore::open_with(
+        &data,
+        default_root,
+        ModelStore::open_with_catalog(data.join(MODELS_DIR), vec![spec("small")]).unwrap(),
+        ModelStore::open_notes(data.join(NOTES_MODELS_DIR)).unwrap(),
+        Arc::clone(&f.host) as Arc<dyn Host>,
+        NEVER,
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_first_launch_settles_the_default_meetings_folder() {
+    let f = Fixture::new(&[], NEVER, |_| {});
+    let first = Fixture::meetings_root(&f.dir);
+    assert_eq!(f.core.get_settings().meetings_root, first);
+
+    // Another default at a later launch changes nothing.
+    let other = f.dir.path().join("Other");
+    let again = relaunch(&f, &other);
+    assert_eq!(again.get_settings().meetings_root, first);
+    assert!(!other.exists());
+}
+
+#[test]
+fn choosing_a_folder_leaves_no_empty_default_one_behind() {
+    let choose = |f: &Fixture, root: PathBuf| {
+        f.core
+            .update_settings(&SettingsPatch {
+                meetings_root: Patch::Set(root),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+    };
+    let f = Fixture::new(&["small"], NEVER, |_| {});
+    let default = Fixture::meetings_root(&f.dir);
+    assert!(default.is_dir());
+    choose(&f, f.dir.path().join("Mine"));
+    assert!(!default.exists());
+
+    // One with a meeting in it stays, and so does any other folder.
+    choose(&f, default.clone());
+    assert!(f.dir.path().join("Mine").is_dir());
+    f.core.start_meeting().unwrap();
+    f.core.stop_meeting().unwrap();
+    choose(&f, f.dir.path().join("Mine"));
+    assert!(default.is_dir());
+    choose(&f, default);
+    assert_eq!(f.core.list_meetings().unwrap().len(), 1);
+}
+
+#[test]
+fn a_meetings_folder_that_cannot_be_opened_does_not_stop_the_app() {
+    let f = Fixture::new(&["small"], NEVER, |_| {});
+    let default = Fixture::meetings_root(&f.dir);
+    // Stands in for a disk that is not connected: nothing can be made there.
+    let disk = f.dir.path().join("Disk");
+    let root = disk.join("Meetings");
+    let patch = |root: &Path| SettingsPatch {
+        meetings_root: Patch::Set(root.to_owned()),
+        ..SettingsPatch::default()
+    };
+    f.core.update_settings(&patch(&root)).unwrap();
+    fs::remove_dir_all(&disk).unwrap();
+    fs::write(&disk, "").unwrap();
+
+    let core = relaunch(&f, &default);
+    assert_eq!(core.get_settings().meetings_root, root);
+    let error = core.list_meetings().unwrap_err();
+    assert!(
+        error.starts_with("The meetings folder could not be opened. Connect the disk"),
+        "{error}"
+    );
+    assert!(core.start_meeting().is_err());
+    assert!(matches!(*core.recording(), Recording::Idle));
+
+    // Back again: the next read finds it, without a restart.
+    fs::remove_file(&disk).unwrap();
+    assert!(core.list_meetings().unwrap().is_empty());
+
+    // Or another folder is chosen while it is away.
+    fs::remove_dir_all(&disk).unwrap();
+    fs::write(&disk, "").unwrap();
+    let core = relaunch(&f, &default);
+    core.update_settings(&patch(&default)).unwrap();
+    assert!(core.list_meetings().unwrap().is_empty());
 }
 
 #[test]

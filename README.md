@@ -71,10 +71,10 @@ Each release includes `SHA256SUMS.txt` with the checksum of every file, and a `.
 
 ## Your data
 
-Meetings live in `~/Documents/Mneme` by default; you can choose another folder in Settings.
+Meetings live in `~/Mneme` by default; you can choose another folder when you first open Mneme, or later in Settings. If you used Mneme before 0.8 and your meetings are in `~/Documents/Mneme`, they stay there.
 
 ```
-~/Documents/Mneme/
+~/Mneme/
 ├── 2026-10-27 0930 Standup/
 │   ├── notes.md               your notes, with a small frontmatter header
 │   ├── enhanced.md            enhanced notes, if you made them

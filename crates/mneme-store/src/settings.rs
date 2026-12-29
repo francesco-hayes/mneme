@@ -425,8 +425,8 @@ impl SettingsStore {
     /// Reads the settings file at `path`.
     ///
     /// `default_meetings_root` is the meetings root for as long as the file
-    /// does not name one. The app works it out (the user's Documents folder
-    /// plus `Mneme`); it must be an absolute path that is valid UTF-8.
+    /// does not name one. The app works it out (`Mneme` in the user's home
+    /// folder); it must be an absolute path that is valid UTF-8.
     ///
     /// Nothing is created: with no file, every setting has its default and
     /// the folder is left as it is. A file that cannot be used is moved
@@ -501,6 +501,13 @@ impl SettingsStore {
     /// The settings file this store reads and writes.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Whether the file names a meetings root. Until it does,
+    /// [`Settings::meetings_root`] is the default passed to
+    /// [`open`](Self::open).
+    pub fn names_meetings_root(&self) -> bool {
+        self.lock().document.contains_key(KEY_MEETINGS_ROOT)
     }
 
     /// The settings in effect: what the last successful

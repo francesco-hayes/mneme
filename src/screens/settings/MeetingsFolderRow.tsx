@@ -10,6 +10,8 @@ import type { SettingSaver } from "./useSettingSaver";
 export interface MeetingsFolderRowProps {
   /** The meetings folder setting: an absolute path. */
   folder: SettingSaver<string>;
+  /** The line under the label; by default, what a change does. */
+  description?: string;
 }
 
 /**
@@ -17,7 +19,10 @@ export interface MeetingsFolderRowProps {
  * system's folder picker. The meetings already saved stay where they are:
  * Mneme then lists the meetings in the new folder, and saves new ones there.
  */
-export function MeetingsFolderRow({ folder }: MeetingsFolderRowProps) {
+export function MeetingsFolderRow({
+  folder,
+  description = "Where Mneme keeps your meetings. Changing it moves nothing.",
+}: MeetingsFolderRowProps) {
   const labelId = useId();
   const library = useLibrary();
   const [picking, setPicking] = useState(false);
@@ -47,7 +52,7 @@ export function MeetingsFolderRow({ folder }: MeetingsFolderRowProps) {
     <GroupRow
       label="Save meetings in"
       labelId={labelId}
-      description="Where Mneme keeps your meetings. Changing it moves nothing."
+      description={description}
       below={
         <>
           <div className={`${styles.path} selectable`} title={folder.value}>

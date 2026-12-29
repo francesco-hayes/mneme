@@ -396,7 +396,7 @@ impl AppCore {
 
         let settings = self.settings.get();
         let source = settings.notes_source.ok_or_else(|| NO_SOURCE.to_owned())?;
-        let store = self.store();
+        let store = self.store()?;
         let meeting = store.meeting(id).map_err(msg)?;
         if meeting.status == MeetingStatus::Recording {
             return Err(NOT_WHILE_RECORDING.to_owned());
@@ -852,7 +852,9 @@ impl AppCore {
         if before != Some(EnhancedStatus::Done) {
             return;
         }
-        let store = self.store();
+        let Ok(store) = self.store() else {
+            return;
+        };
         if store.enhanced_status(id).ok() != Some(EnhancedStatus::OutOfDate) {
             return;
         }
@@ -873,7 +875,7 @@ impl AppCore {
     /// The meeting's enhanced notes and where they were made, or `None`.
     pub fn get_enhanced_notes(&self, id: &str) -> Result<Option<dto::EnhancedNotes>> {
         let notes = self
-            .store()
+            .store()?
             .enhanced_notes(&MeetingId::from(id))
             .map_err(msg)?;
         Ok(notes.map(dto::EnhancedNotes::from))
@@ -881,7 +883,7 @@ impl AppCore {
 
     /// Saves an edit made in the app; the notes are marked edited.
     pub fn save_enhanced_notes(&self, id: &str, text: &str) -> Result<()> {
-        self.store()
+        self.store()?
             .save_enhanced_edit(&MeetingId::from(id), text)
             .map_err(msg)
     }
