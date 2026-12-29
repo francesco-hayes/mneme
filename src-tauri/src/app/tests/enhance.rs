@@ -212,7 +212,7 @@ fn set_auto(f: &Fixture, on: bool) {
 
 /// A stopped meeting with these notes and transcript, on its default title.
 fn seed(f: &Fixture, notes: &str, transcript: &str) -> String {
-    let store = f.core.store();
+    let store = f.core.store().unwrap();
     let meeting = store
         .create_meeting(NewMeeting {
             started_at: StartTime::parse_rfc3339("2026-10-27T14:00:00+01:00").unwrap(),
@@ -227,7 +227,8 @@ fn seed(f: &Fixture, notes: &str, transcript: &str) -> String {
 }
 
 fn enhanced_file(f: &Fixture, id: &str) -> PathBuf {
-    let meeting = f.core.store().meeting(&MeetingId::from(id)).unwrap();
+    let store = f.core.store().unwrap();
+    let meeting = store.meeting(&MeetingId::from(id)).unwrap();
     meeting.folder.join(ENHANCED_FILE)
 }
 

@@ -24,7 +24,7 @@ Meetings must be plain files the user owns, readable in any editor, and safe aga
 ### Layout
 
 ```
-~/Documents/Mneme/
+~/Mneme/
   2026-10-27 0930 Standup/
     notes.md               frontmatter + my notes
     transcript.md          [00:01:23] Them: ...

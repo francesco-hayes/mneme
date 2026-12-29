@@ -47,9 +47,31 @@ pub const MODELS_DIR: &str = "models";
 /// models. Not the Whisper folder: opening a model store deletes the
 /// `.part` files in its folder, so two stores never share one.
 pub const NOTES_MODELS_DIR: &str = "notes-models";
-/// Folder inside Documents that holds the meetings unless the settings say
-/// otherwise.
+/// Folder in the user's home that holds the meetings unless the settings say
+/// otherwise. See [`default_meetings_root`].
 pub const MEETINGS_DIR: &str = "Mneme";
+
+/// Where meetings go until the user picks a folder: `Mneme` in the home
+/// folder. Up to 0.8 it was `Mneme` in Documents, and nothing was saved in
+/// the settings for it, so a folder there is still used.
+pub fn default_meetings_root(home: &Path, documents: Option<&Path>) -> PathBuf {
+    if let Some(documents) = documents {
+        let old = documents.join(MEETINGS_DIR);
+        match std::fs::metadata(&old) {
+            Ok(found) if found.is_dir() => return old,
+            Ok(_) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            // It may be there but cannot be looked at. Meetings that show an
+            // error are better than meetings that seem gone.
+            Err(_) => return old,
+        }
+    }
+    home.join(MEETINGS_DIR)
+}
 
 /// How often the recording state is sent while a meeting records.
 pub const TICK: Duration = Duration::from_secs(1);
@@ -325,9 +347,14 @@ pub struct AppCore {
     models: ModelStore,
     /// Mneme's list of notes models, in their own folder.
     notes_models: ModelStore,
+    /// This Mac, as the store marks its recordings.
+    device: Device,
+    /// The meetings root before the user picks one.
+    default_root: PathBuf,
     /// One store per meetings root, kept for the life of the process and
-    /// replaced only when the root changes.
-    store: Mutex<Arc<Store>>,
+    /// replaced only when the root changes. `None` while the folder cannot
+    /// be opened. A leaf, except that `recording` may be held.
+    store: Mutex<Option<Arc<Store>>>,
     recording: Mutex<Recording>,
     /// Signalled whenever `recording` changes.
     changed: Condvar,
@@ -363,12 +390,13 @@ pub struct AppCore {
 
 impl AppCore {
     /// Opens the app's state at launch: settings and models in
-    /// `app_data_dir`, meetings in the root the settings name (by default
-    /// `documents_dir/Mneme`). Runs store recovery, so the first list
-    /// already shows a meeting the last run left unfinished as interrupted.
+    /// `app_data_dir`, meetings in the root the settings name, else in
+    /// `default_root` (see [`default_meetings_root`]), which is then saved in
+    /// the settings. Runs store recovery, so the first list already shows a
+    /// meeting the last run left unfinished as interrupted.
     pub fn open(
         app_data_dir: &Path,
-        documents_dir: &Path,
+        default_root: &Path,
         host: Arc<dyn Host>,
     ) -> Result<Arc<Self>> {
         std::fs::create_dir_all(app_data_dir)
@@ -376,42 +404,49 @@ impl AppCore {
         let models = ModelStore::open(app_data_dir.join(MODELS_DIR)).map_err(msg)?;
         let notes_models =
             ModelStore::open_notes(app_data_dir.join(NOTES_MODELS_DIR)).map_err(msg)?;
-        Self::open_with(
-            app_data_dir,
-            documents_dir,
-            models,
-            notes_models,
-            host,
-            TICK,
-        )
+        Self::open_with(app_data_dir, default_root, models, notes_models, host, TICK)
     }
 
     /// [`open`](Self::open) with given model stores (Whisper, notes) and
     /// state interval.
     pub fn open_with(
         app_data_dir: &Path,
-        documents_dir: &Path,
+        default_root: &Path,
         models: ModelStore,
         notes_models: ModelStore,
         host: Arc<dyn Host>,
         tick: Duration,
     ) -> Result<Arc<Self>> {
-        let (settings, warnings) = SettingsStore::open(
-            app_data_dir.join(SETTINGS_FILE),
-            documents_dir.join(MEETINGS_DIR),
-        )
-        .map_err(msg)?;
+        let (settings, warnings) =
+            SettingsStore::open(app_data_dir.join(SETTINGS_FILE), default_root).map_err(msg)?;
         for warning in warnings {
             log(format_args!("settings: {warning}"));
         }
+        // Kept from the first launch on, so a `Mneme` folder that turns up in
+        // Documents later does not take the place of the one in use.
+        if !settings.names_meetings_root() {
+            let keep = SettingsPatch {
+                meetings_root: Patch::Set(settings.get().meetings_root),
+                ..SettingsPatch::default()
+            };
+            if let Err(error) = settings.update(&keep) {
+                log(format_args!("saving the meetings folder: {error}"));
+            }
+        }
         let device = this_device(&settings, host.as_ref());
-        let store = open_store(&settings.get().meetings_root, device)?;
+        // A folder that cannot be opened (its disk is not connected) does not
+        // stop the app: `store` tries again and says what is wrong.
+        let store = open_store(&settings.get().meetings_root, device.clone())
+            .inspect_err(|error| log(format_args!("meetings folder: {error}")))
+            .ok();
         let microphone = MicChoice::new(settings.get().microphone_id);
         Ok(Arc::new_cyclic(|me| Self {
             host,
             settings,
             models,
             notes_models,
+            device,
+            default_root: default_root.to_owned(),
             store: Mutex::new(store),
             recording: Mutex::new(Recording::Idle),
             changed: Condvar::new(),
@@ -442,11 +477,22 @@ impl AppCore {
         Ok(())
     }
 
-    fn store(&self) -> Arc<Store> {
-        self.store
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    /// The meetings folder's store. One that could not be opened at launch is
+    /// tried again on every call, so reconnecting its disk is enough.
+    fn store(&self) -> Result<Arc<Store>> {
+        let mut slot = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(store) = &*slot {
+            return Ok(Arc::clone(store));
+        }
+        let root = self.settings.get().meetings_root;
+        let store = open_store(&root, self.device.clone()).map_err(|error| {
+            format!(
+                "The meetings folder could not be opened. Connect the disk it is on, or choose \
+                 another folder in Settings. ({error})"
+            )
+        })?;
+        *slot = Some(Arc::clone(&store));
+        Ok(store)
     }
 
     fn recording(&self) -> MutexGuard<'_, Recording> {
@@ -492,7 +538,7 @@ impl AppCore {
     // ---- Meetings ----
 
     pub fn list_meetings(&self) -> Result<Vec<dto::MeetingSummary>> {
-        let store = self.store();
+        let store = self.store()?;
         let list = store.list_meetings().map_err(msg)?;
         for warning in &list.warnings {
             log(format_args!("meetings: {warning}"));
@@ -506,11 +552,14 @@ impl AppCore {
     }
 
     pub fn get_meeting(&self, id: &str) -> Result<dto::Meeting> {
-        self.meeting_dto(&self.store(), &MeetingId::from(id))
+        self.meeting_dto(&*self.store()?, &MeetingId::from(id))
     }
 
     pub fn get_transcript(&self, id: &str) -> Result<Vec<dto::TranscriptLine>> {
-        let transcript = self.store().transcript(&MeetingId::from(id)).map_err(msg)?;
+        let transcript = self
+            .store()?
+            .transcript(&MeetingId::from(id))
+            .map_err(msg)?;
         Ok(transcript.lines.iter().map(Into::into).collect())
     }
 
@@ -527,7 +576,7 @@ impl AppCore {
         // A meeting being recorded has no enhanced notes yet.
         let enhanced_before = match &live {
             Some(_) => None,
-            None => self.store().enhanced_status(&id).ok(),
+            None => self.store()?.enhanced_status(&id).ok(),
         };
         let saved = match &live {
             Some(live) => {
@@ -536,7 +585,7 @@ impl AppCore {
                     .save_notes_at(&id, notes, at_ms)
                     .map_err(store_msg)?
             }
-            None => self.store().save_notes(&id, notes).map_err(store_msg)?,
+            None => self.store()?.save_notes(&id, notes).map_err(store_msg)?,
         };
         if let Some(error) = &saved.timeline_error {
             log(format_args!("note timeline of {id}: {error}"));
@@ -549,7 +598,7 @@ impl AppCore {
         self.notes_saved(&id, enhanced_before);
         Ok(dto::MeetingSummary::from_store(
             &saved.meeting,
-            &self.store(),
+            &*self.store()?,
             live.is_some(),
         ))
     }
@@ -560,7 +609,7 @@ impl AppCore {
             return Err("The title cannot be empty.".to_owned());
         }
         let id = MeetingId::from(id);
-        let store = self.store();
+        let store = self.store()?;
         let summary = store.rename_meeting(&id, title).map_err(store_msg)?;
         Ok(dto::MeetingSummary::from_store(
             &summary,
@@ -570,7 +619,7 @@ impl AppCore {
     }
 
     pub fn show_in_finder(&self, id: &str) -> Result<()> {
-        let meeting = self.store().meeting(&MeetingId::from(id)).map_err(msg)?;
+        let meeting = self.store()?.meeting(&MeetingId::from(id)).map_err(msg)?;
         self.host.reveal(&meeting.folder)
     }
 
@@ -588,7 +637,7 @@ impl AppCore {
                 "This meeting is being recorded. Stop the recording before deleting it.".to_owned(),
             );
         }
-        let store = self.store();
+        let store = self.store()?;
         let meeting = store.meeting(&id).map_err(msg)?;
         // Another Mac is still writing to its folder.
         if store.recording_elsewhere(&meeting) {
@@ -617,7 +666,7 @@ impl AppCore {
         if recording.live().is_some_and(|live| live.meeting_id == id) {
             return Err("This meeting is being recorded on this Mac.".to_owned());
         }
-        let store = self.store();
+        let store = self.store()?;
         let recovered = store
             .mark_interrupted(&id, StartTime::now_local())
             .map_err(|error| match error {
@@ -654,7 +703,7 @@ impl AppCore {
                 "This meeting is being recorded. Stop the recording before moving it.".to_owned(),
             );
         }
-        let store = self.store();
+        let store = self.store()?;
         let summary = store.move_meeting(&id, collection).map_err(msg)?;
         drop(recording);
         Ok(dto::MeetingSummary::from_store(&summary, &store, false))
@@ -663,11 +712,11 @@ impl AppCore {
     // ---- Collections (folders of meetings) ----
 
     pub fn list_collections(&self) -> Result<Vec<String>> {
-        self.store().list_collections().map_err(msg)
+        self.store()?.list_collections().map_err(msg)
     }
 
     pub fn create_collection(&self, name: &str) -> Result<String> {
-        self.store().create_collection(name).map_err(msg)
+        self.store()?.create_collection(name).map_err(msg)
     }
 
     /// Renames a collection. Refused while the live meeting is in it.
@@ -675,7 +724,7 @@ impl AppCore {
         let recording = self.recording();
         self.refuse_if_live_in(&recording, name, "renaming")?;
         let renamed = self
-            .store()
+            .store()?
             .rename_collection(name, new_name)
             .map_err(msg)?;
         drop(recording);
@@ -687,7 +736,7 @@ impl AppCore {
     pub fn delete_collection(&self, name: &str) -> Result<()> {
         let recording = self.recording();
         self.refuse_if_live_in(&recording, name, "deleting")?;
-        let folder = self.store().collection_folder(name).map_err(msg)?;
+        let folder = self.store()?.collection_folder(name).map_err(msg)?;
         self.host.trash(&folder)?;
         drop(recording);
         Ok(())
@@ -699,7 +748,7 @@ impl AppCore {
         let Some(live) = recording.live() else {
             return Ok(());
         };
-        let store = self.store();
+        let store = self.store()?;
         let in_it = store
             .meeting(&live.meeting_id)
             .is_ok_and(|meeting| meeting.collection(store.root()) == Some(name));
@@ -823,7 +872,7 @@ impl AppCore {
             .warm_engine(model_id, model_path, true)?
             .expect("a reference was asked for");
 
-        let store = self.store();
+        let store = self.store()?;
         let meeting = store
             .create_meeting_in(
                 NewMeeting {
@@ -1367,11 +1416,13 @@ impl AppCore {
                     .to_owned(),
             );
         }
+        // Held too, so nothing opens a second store on the new root.
+        let mut slot = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         let before = self.settings.get().meetings_root;
         let after = self.settings.update(patch).map_err(msg)?;
         if after.meetings_root != before {
-            match open_store(&after.meetings_root, self.store().device().clone()) {
-                Ok(store) => *self.store.lock().unwrap_or_else(PoisonError::into_inner) = store,
+            match open_store(&after.meetings_root, self.device.clone()) {
+                Ok(store) => *slot = Some(store),
                 Err(error) => {
                     let revert = SettingsPatch {
                         meetings_root: Patch::Set(before),
@@ -1384,6 +1435,12 @@ impl AppCore {
                     }
                     return Err(error);
                 }
+            }
+            // The default folder was made at launch. Picking another one,
+            // as in first run, leaves no empty one behind. `remove_dir` never
+            // removes a folder with anything in it.
+            if before == self.default_root && !after.meetings_root.starts_with(&before) {
+                let _ = std::fs::remove_dir(&before);
             }
         }
         Ok(after)

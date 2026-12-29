@@ -9,7 +9,8 @@ import { PermissionsStep } from "./firstRun/PermissionsStep";
 
 /**
  * First run: the app opens here while no model is installed (see
- * `startupRoute`). Two steps: download a model, then allow the microphone and
+ * `startupRoute`). Two steps: download a model (and, for those who want
+ * another one, choose the meetings folder), then allow the microphone and
  * system audio. Finish leaves with `navigation.reset`, so there is no way back
  * into it.
  *
@@ -39,7 +40,7 @@ export function FirstRunScreen() {
       ) : (
         <>
           {library.defaultModel === undefined ? (
-            <ModelStep />
+            <ModelStep meetingsRoot={library.settings.meetingsRoot} />
           ) : (
             <PermissionsStep
               model={library.defaultModel}

@@ -64,7 +64,7 @@ describe("meetings", () => {
     expect(planning.transcriptLineCount).toBe(214);
     expect(planning.notes).toContain("# Quarterly planning");
     expect(planning.folderPath).toMatch(
-      /\/Documents\/Mneme\/2026-10-27 1000 Quarterly planning$/,
+      /^\/Users\/you\/Mneme\/2026-10-27 1000 Quarterly planning$/,
     );
 
     const untitled = await api.getMeeting("mtg-untitled");
@@ -725,7 +725,7 @@ describe("settings and permissions", () => {
       updateChecks: false,
       updateBetas: false,
       skippedVersion: null,
-      meetingsRoot: "/Users/you/Documents/Mneme",
+      meetingsRoot: "/Users/you/Mneme",
     });
   });
 
@@ -747,7 +747,7 @@ describe("settings and permissions", () => {
       updateChecks: false,
       updateBetas: false,
       skippedVersion: null,
-      meetingsRoot: "/Users/you/Documents/Mneme",
+      meetingsRoot: "/Users/you/Mneme",
     });
     expect(await api.getSettings()).toEqual(updated);
 

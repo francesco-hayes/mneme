@@ -17,7 +17,7 @@ The folders are already plain files, and since 0.3.0 the meetings folder can be 
 - **Files that are not downloaded vanish.** With iCloud's Optimize Mac Storage, or the online-only mode of Dropbox, Google Drive and OneDrive, a file can be on the Mac as a placeholder only. The launch scan reads every `notes.md`, which can stall while each downloads, and a folder with no readable `notes.md` is skipped, so the meeting is missing from Home.
 - **The same meeting can appear twice.** A title changed on each Mac renames the folder on each, and the provider ends up with two folders holding the same meeting id.
 
-These hazards also exist today without any choice by the user: with iCloud's "Desktop & Documents Folders" turned on, the default `~/Documents/Mneme` is already synced.
+These hazards also exist today without any choice by the user: with iCloud's "Desktop & Documents Folders" turned on, the default before 0.8, `~/Documents/Mneme`, is already synced.
 
 ## Principle: the user's provider moves the files, Mneme stays local
 
@@ -108,7 +108,7 @@ Mneme adds no network code, no accounts and no provider APIs. The provider's own
 
 ### A second Mac
 
-- First run gets **Use an existing Mneme folder**, beside the model download, so a new Mac points at the synced folder before it makes anything in `~/Documents/Mneme`.
+- First run gets **Use an existing Mneme folder**, beside the model download, so a new Mac points at the synced folder before it makes anything in `~/Mneme`.
 - If the chosen folder holds meetings recording on another Mac, first run says so and goes on.
 
 ### Temp files

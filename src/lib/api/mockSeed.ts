@@ -197,7 +197,7 @@ export function defaultMeetingTitle(start: Date): string {
 }
 
 /** The meetings root the mock pretends to use. */
-export const MOCK_MEETINGS_ROOT = "/Users/you/Documents/Mneme";
+export const MOCK_MEETINGS_ROOT = "/Users/you/Mneme";
 
 /** `YYYY-MM-DD HHMM Title` in local time; `Meeting` while the title is the default one. */
 export function meetingFolderName(

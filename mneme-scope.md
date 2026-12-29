@@ -238,6 +238,7 @@ Newest first. Add a row whenever a design call is settled.
 
 | Date | Decision | Rationale |
 | --- | --- | --- |
+| 2026-12-29 | Meetings go to `~/Mneme` unless another folder is chosen, in first run or Settings; a `~/Documents/Mneme` from before stays in use | iCloud can sync Documents without the user choosing it for meetings, and Linux may have no such folder. |
 | 2026-12-21 | Menu bar icon while recording: a solid rounded badge with the meander cut out of it. Replaces the filled middle dip of 2026-12-10 | The filled dip changed only a 1pt strip between two strokes, too little to tell the states apart at a glance. Flipping line to solid badge is unmistakable and keeps the same line. |
 | 2026-12-10 | Settings is split into four tabs: General, Recording, Notes & AI, Updates. It reopens on the last tab while the app runs | One page of eight sections had grown too long to scan; each tab groups what is changed together. |
 | 2026-12-10 | One accent color, the terracotta of the icon, for filled controls, focus, selection and highlights. Replaces the monochrome look of 2026-12-03 | The window matches the icon. Lighter in dark mode, with dark ink on it, to keep contrast. |

@@ -153,6 +153,37 @@ describe("step 1: the model", () => {
     expect(await defaultModelId()).toBe("tiny.en");
   });
 
+  test("the meetings folder is filled in, and another can be chosen", async () => {
+    await openApp();
+    expect(heading("Meetings folder")).toBeInTheDocument();
+    expect(screen.getByText("/Users/you/Mneme")).toBeVisible();
+
+    mockApi.mock.setNextMeetingsFolder(null);
+    await click("Choose Folder…");
+    expect(screen.getByText("/Users/you/Mneme")).toBeVisible();
+
+    mockApi.mock.setNextMeetingsFolder("/Users/you/Notes/Meetings");
+    await click("Choose Folder…");
+    expect(screen.getByText("/Users/you/Notes/Meetings")).toBeVisible();
+    expect((await mockApi.getSettings()).meetingsRoot).toBe(
+      "/Users/you/Notes/Meetings",
+    );
+    // Still the same step, and the model can still be downloaded.
+    expect(button("Download Small (English)")).toBeEnabled();
+  });
+
+  test("a folder that cannot be used says why and keeps the one before", async () => {
+    await openApp();
+    mockApi.mock.setNextMeetingsFolder("/Users/you/Locked");
+    mockApi.mock.failNext("updateSettings", "Permission denied.");
+    await click("Choose Folder…");
+
+    expect(
+      screen.getByText("Could not change the folder: Permission denied."),
+    ).toBeVisible();
+    expect(screen.getByText("/Users/you/Mneme")).toBeVisible();
+  });
+
   test("Cancel stops the download and leaves the choice open", async () => {
     await openApp();
     await click("Download Small (English)");

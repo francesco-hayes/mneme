@@ -53,8 +53,8 @@ fn launch(handle: &AppHandle) -> AppState {
     let dirs = handle
         .path()
         .app_data_dir()
-        .and_then(|data| Ok((data, handle.path().document_dir()?)));
-    let (data_dir, documents_dir) = match dirs {
+        .and_then(|data| Ok((data, handle.path().home_dir()?)));
+    let (data_dir, home_dir) = match dirs {
         Ok(dirs) => dirs,
         Err(error) => {
             return AppState {
@@ -75,8 +75,11 @@ fn launch(handle: &AppHandle) -> AppState {
         }
     };
     let host = Arc::new(host::TauriHost::new(handle.clone()));
+    // Not every system has a Documents folder; only older versions used it.
+    let documents_dir = handle.path().document_dir().ok();
+    let default_root = app::default_meetings_root(&home_dir, documents_dir.as_deref());
     AppState {
-        core: app::AppCore::open(&data_dir, &documents_dir, host),
+        core: app::AppCore::open(&data_dir, &default_root, host),
         _instance_lock: instance_lock,
     }
 }

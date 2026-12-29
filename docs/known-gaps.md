@@ -22,7 +22,6 @@ The code builds on Linux and the app opens there, but there is no Linux release.
 
 Still to do before anyone can use it:
 
-- Mneme does not start when the system has no Documents folder set up (no xdg-user-dirs).
 - Closing the window hides it to the tray, which stock GNOME does not show, and a second launch exits. The app cannot be reached then.
 - The microphone list also offers outputs. A chosen microphone that is unplugged and plugged back in is probably not noticed: cpal lists PipeWire devices once.
 - The check that a local notes server belongs to the user always passes (`peer.rs`).
