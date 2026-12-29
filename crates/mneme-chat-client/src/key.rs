@@ -4,7 +4,7 @@
 use std::fmt;
 
 use crate::error::ChatError;
-use crate::host::{ServerUrl, normalize_host};
+use crate::host::ServerUrl;
 
 /// What a key is replaced with in any text that leaves this crate.
 const REDACTED: &str = "[key removed]";
@@ -142,8 +142,9 @@ mod keychain {
         delete_generic_password, get_generic_password, set_generic_password,
     };
 
-    use super::{KEYCHAIN_SERVICE, KeyStore, Keychain, normalize_host};
+    use super::{KEYCHAIN_SERVICE, KeyStore, Keychain};
     use crate::error::ChatError;
+    use crate::host::normalize_host;
 
     /// `errSecItemNotFound` from `Security/SecBase.h`.
     const ITEM_NOT_FOUND: i32 = -25300;

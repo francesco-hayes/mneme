@@ -17,7 +17,7 @@ license.workspace = true
 # patched through the workspace's [patch.crates-io] (a fork, see the root Cargo.toml).
 # The crate's README warns its API can be misused into undefined behavior:
 # every call to it is in src/engine.rs.
-llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["metal", "dynamic-link"] }
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["dynamic-link"] }
 # Renders the model's own chat template (Jinja), so a template llama.cpp's
 # built-in matching does not know still works and `enable_thinking=false`
 # can be passed. `json` for `tojson`, `loop_controls` for `break`.
@@ -27,6 +27,9 @@ minijinja = { version = "3.1.0", features = ["json", "loop_controls"] }
 minijinja-contrib = { version = "3.1.0", features = ["pycompat"] }
 # `sysctlbyname("hw.memsize")` for the Mac's memory.
 libc = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["metal"] }
 
 [dev-dependencies]
 # Whisper for the one-process test (tests/one_process.rs).

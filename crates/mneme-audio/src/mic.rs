@@ -270,35 +270,43 @@ impl Backend for CpalBackend {
 
     fn open(&mut self, events: StreamEvents) -> Result<OpenStream<cpal::Stream>, AudioError> {
         let device = self.device().ok_or(AudioError::NoInputDevice)?;
-        let identity = device_identity(&device);
-        let supported = device.default_input_config().map_err(open_error)?;
-        let config = supported.config();
-
-        let stream = match supported.sample_format() {
-            SampleFormat::F32 => build::<f32>(&device, config, events),
-            SampleFormat::I16 => build::<i16>(&device, config, events),
-            SampleFormat::I32 => build::<i32>(&device, config, events),
-            SampleFormat::I24 => build::<cpal::I24>(&device, config, events),
-            SampleFormat::I8 => build::<i8>(&device, config, events),
-            SampleFormat::I64 => build::<i64>(&device, config, events),
-            SampleFormat::U8 => build::<u8>(&device, config, events),
-            SampleFormat::U16 => build::<u16>(&device, config, events),
-            SampleFormat::U24 => build::<cpal::U24>(&device, config, events),
-            SampleFormat::U32 => build::<u32>(&device, config, events),
-            SampleFormat::U64 => build::<u64>(&device, config, events),
-            SampleFormat::F64 => build::<f64>(&device, config, events),
-            other => Err(AudioError::UnsupportedFormat(format!(
-                "input device delivers {other} samples"
-            ))),
-        }?;
-        stream.play().map_err(open_error)?;
-
-        Ok(OpenStream {
-            stream,
-            device: identity,
-            sample_rate: config.sample_rate,
-        })
+        open_input(&device, events)
     }
+}
+
+/// Opens `device` for capture in its own format and starts it.
+pub(crate) fn open_input(
+    device: &cpal::Device,
+    events: StreamEvents,
+) -> Result<OpenStream<cpal::Stream>, AudioError> {
+    let identity = device_identity(device);
+    let supported = device.default_input_config().map_err(open_error)?;
+    let config = supported.config();
+
+    let stream = match supported.sample_format() {
+        SampleFormat::F32 => build::<f32>(device, config, events),
+        SampleFormat::I16 => build::<i16>(device, config, events),
+        SampleFormat::I32 => build::<i32>(device, config, events),
+        SampleFormat::I24 => build::<cpal::I24>(device, config, events),
+        SampleFormat::I8 => build::<i8>(device, config, events),
+        SampleFormat::I64 => build::<i64>(device, config, events),
+        SampleFormat::U8 => build::<u8>(device, config, events),
+        SampleFormat::U16 => build::<u16>(device, config, events),
+        SampleFormat::U24 => build::<cpal::U24>(device, config, events),
+        SampleFormat::U32 => build::<u32>(device, config, events),
+        SampleFormat::U64 => build::<u64>(device, config, events),
+        SampleFormat::F64 => build::<f64>(device, config, events),
+        other => Err(AudioError::UnsupportedFormat(format!(
+            "input device delivers {other} samples"
+        ))),
+    }?;
+    stream.play().map_err(open_error)?;
+
+    Ok(OpenStream {
+        stream,
+        device: identity,
+        sample_rate: config.sample_rate,
+    })
 }
 
 impl ToF32 for cpal::I24 {
@@ -350,7 +358,7 @@ where
 }
 
 /// A stable name for a device: its Core Audio UID where available.
-fn device_identity(device: &cpal::Device) -> String {
+pub(crate) fn device_identity(device: &cpal::Device) -> String {
     device
         .id()
         .map(|id| id.to_string())
