@@ -316,7 +316,68 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Linux: the monitor of the default output, through cpal's PipeWire host.
+///
+/// cpal's `sink_default` device records what the default sink plays and
+/// PipeWire moves it when the user picks another output, so there is nothing
+/// to rebuild on a device change. PipeWire needs no permission for this.
+#[cfg(target_os = "linux")]
+mod imp {
+    use cpal::traits::HostTrait;
+
+    use super::*;
+    use crate::capture::{Backend, OpenStream, StreamEvents, Timing};
+    use crate::mic::{device_identity, open_input};
+
+    /// The name cpal gives the device that follows the default sink.
+    const DEFAULT_SINK: &str = "sink_default";
+
+    struct MonitorBackend;
+
+    impl Backend for MonitorBackend {
+        type Stream = cpal::Stream;
+
+        fn current_device(&mut self) -> Option<String> {
+            Some(format!("pipewire:{DEFAULT_SINK}"))
+        }
+
+        fn open(&mut self, events: StreamEvents) -> Result<OpenStream<cpal::Stream>, AudioError> {
+            // Never another host: ALSA has no monitor to record.
+            let host = cpal::host_from_id(cpal::HostId::PipeWire)
+                .map_err(|e| AudioError::Device(format!("PipeWire is not running: {e}")))?;
+            let device = host
+                .devices()
+                .map_err(|e| AudioError::Device(e.to_string()))?
+                .find(|d| device_identity(d).ends_with(DEFAULT_SINK))
+                .ok_or(AudioError::NoOutputDevice)?;
+            open_input(&device, events)
+        }
+    }
+
+    pub(super) fn start(
+        _excluded: &[u32],
+        _check_access: bool,
+        start: Instant,
+        sink: FrameSender,
+        state: Arc<SourceState>,
+    ) -> Result<Capture, AudioError> {
+        Capture::start(
+            "mneme-system-audio",
+            || MonitorBackend,
+            Speaker::Them,
+            start,
+            sink,
+            state,
+            Timing::default(),
+        )
+    }
+
+    pub(super) fn probe_access() -> Result<(), AudioError> {
+        MonitorBackend.open(StreamEvents::detached()).map(drop)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod imp {
     use super::*;
 

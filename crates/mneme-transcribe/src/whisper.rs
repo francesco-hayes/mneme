@@ -359,6 +359,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn metal_backend_is_compiled_in() {
         let info = WhisperEngine::system_info();

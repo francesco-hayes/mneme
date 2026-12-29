@@ -16,6 +16,12 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         stage_llama_dylibs();
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        // Keeps whisper.cpp's static ggml out of the dynamic symbol table.
+        // Without it libllama.so binds to whisper's older ggml and aborts on
+        // its first graph (crates/mneme-llm/tests/one_process.rs).
+        println!("cargo:rustc-link-arg=-Wl,--exclude-libs,ALL");
+    }
     // With `bundle.macOS.frameworks` listed in tauri.conf.json, tauri-build
     // copies them to `target/Frameworks` (for `tauri dev`) and adds the
     // rpath `@executable_path/../Frameworks` to the binary. The bundler puts

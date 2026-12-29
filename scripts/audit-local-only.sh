@@ -280,16 +280,19 @@ updater_enabled() {
     echo "$found" | tr ' ' '\n' | sed '/^$/d' | sort -u | paste -s -d ' ' -
 }
 
-METADATA=""
+# Offline metadata needs the crates of every platform, also those only Linux
+# uses. Checked here so a missing one is not reported as a network crate.
+if ! METADATA="$(cargo metadata --locked --offline --format-version 1)"; then
+    echo "error: cargo metadata failed (see above)." >&2
+    echo "(the audit runs offline; run \`cargo fetch --locked\` once if crates are missing)" >&2
+    exit 2
+fi
 # True when crate $1 depends on $2 only as an optional dependency, and every
 # feature of $1 that pulls it in and is switched on is switched on only by
 # the updater's packages.
 pulled_in_by_updater() {
     local dependent="$1" dep="$2" pulls on f
     [ -n "$UPDATER_ONLY" ] || return 1
-    if [ -z "$METADATA" ]; then
-        METADATA="$(cargo metadata --locked --offline --format-version 1 2>/dev/null)" || return 1
-    fi
     pulls="$(echo "$METADATA" | jq -r --arg d "$dependent" --arg p "$dep" '
         .packages[] | select(.name == $d)
         | if any(.dependencies[]; .name == $p and (.optional | not) and .kind != "dev")

@@ -97,6 +97,7 @@ impl StreamEvents {
     /// Hands over one buffer delivered as one slice per channel (how Core
     /// Audio delivers non-interleaved formats). Otherwise as
     /// [`data`](Self::data).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn data_planar<T: ToF32>(&self, channels: &[&[T]], first_sample_at: Instant) {
         let mut mono = Vec::new();
         downmix_planar(channels, &mut mono);

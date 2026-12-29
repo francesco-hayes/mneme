@@ -11,7 +11,7 @@ mneme-core = { workspace = true }
 # backend with its shader source embedded in the binary, so building needs
 # cmake and the Xcode Command Line Tools but not full Xcode. Pinned exactly:
 # see issues/005-whisper-engine.md for the maintenance check behind this.
-whisper-rs = { version = "=0.16.0", features = ["metal"] }
+whisper-rs = "=0.16.0"
 # HTTP client for model downloads (src/models/). This is the only crate in the
 # app allowed to open a network connection (PRD 00, local-only rules), and
 # `ureq` is the only dependency here that opens sockets. It is blocking, so it
@@ -33,6 +33,11 @@ hound = "3.5.1"
 # The benchmark's `--json` report.
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+# Metal is macOS only; features add up with the entry above. Elsewhere Whisper
+# runs on the CPU.
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "=0.16.0", features = ["metal"] }
 
 [dev-dependencies]
 # Temp folders for the model store and benchmark tests.

@@ -16,6 +16,22 @@ What that report does not tell us, because the details were not recorded: whethe
 4. **System audio edge cases:** capture through silence, excluding Mneme's own sound, following an output device change mid-meeting, a long meeting.
 5. **The visual checklist,** for anything not already looked at: the editor (in a shadow root) styled and typing, selection and copy/paste, the top bar under the title bar, the accent color, `<progress>` bars and radio buttons, Shift-Command-T toggling the transcript, the menu bar icon and timer.
 
+## Linux (groundwork only, not released)
+
+The code builds on Linux and the app opens there, but there is no Linux release. Checked on 2026-12-29 in an Ubuntu 24.04 arm64 container with virtual audio devices: system audio is recorded through PipeWire and follows a change of default output, and Whisper and the notes engine run in one process.
+
+Still to do before anyone can use it:
+
+- Mneme does not start when the system has no Documents folder set up (no xdg-user-dirs).
+- Closing the window hides it to the tray, which stock GNOME does not show, and a second launch exits. The app cannot be reached then.
+- The microphone list also offers outputs. A chosen microphone that is unplugged and plugged back in is probably not noticed: cpal lists PipeWire devices once.
+- The check that a local notes server belongs to the user always passes (`peer.rs`).
+- Not implemented: API key storage, Move to Trash, the file and folder pickers, showing a meeting in the file manager, opening web links, in-app updates. The global shortcut is X11 only. The wording still says Mac.
+- Tests that assume macOS: six updater tests (the sample `latest.json` lists only `darwin-aarch64`) and one store test (`/root/folder`, unreadable to a normal user). The microphone list test needs a running sound server.
+- Not tried: x86_64, real devices, a real call, Wayland, the tray, speed without a GPU, packaging.
+
+The two copies of ggml are kept apart by the linker flag in `src-tauri/build.rs` and `crates/mneme-llm/build.rs`. A build without it succeeds and then aborts when the notes engine runs; `crates/mneme-llm/tests/one_process.rs` catches that, but only with model files, which no CI has.
+
 ## Open decisions for Francesco
 
 | Decision                                                          | Options                                                                                                                                                                        | Where       |

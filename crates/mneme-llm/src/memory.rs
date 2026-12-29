@@ -16,6 +16,7 @@ pub const MEMORY_SHARE_PERCENT: u64 = 60;
 
 /// The Mac's physical memory in bytes (`hw.memsize`), or `None` if it cannot
 /// be read.
+#[cfg(target_os = "macos")]
 pub fn mac_memory_bytes() -> Option<u64> {
     let mut value: u64 = 0;
     let mut size = std::mem::size_of::<u64>();
@@ -32,6 +33,22 @@ pub fn mac_memory_bytes() -> Option<u64> {
         )
     };
     (status == 0 && size == std::mem::size_of::<u64>() && value > 0).then_some(value)
+}
+
+/// The computer's physical memory in bytes, or `None` if it cannot be read.
+#[cfg(not(target_os = "macos"))]
+pub fn mac_memory_bytes() -> Option<u64> {
+    // SAFETY: sysconf only reads its argument; it returns -1 on failure.
+    let (pages, size) = unsafe {
+        (
+            libc::sysconf(libc::_SC_PHYS_PAGES),
+            libc::sysconf(libc::_SC_PAGESIZE),
+        )
+    };
+    let bytes = u64::try_from(pages)
+        .ok()?
+        .checked_mul(u64::try_from(size).ok()?)?;
+    (bytes > 0).then_some(bytes)
 }
 
 /// True when a model that needs `required_bytes` is too large for a Mac with
