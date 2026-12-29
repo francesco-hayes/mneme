@@ -2375,7 +2375,7 @@ dependencies = [
 
 [[package]]
 name = "mneme"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "base64 0.23.1",
  "llama-cpp-sys-2",
@@ -2402,7 +2402,7 @@ dependencies = [
 
 [[package]]
 name = "mneme-audio"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "block2",
  "cpal",
@@ -2421,7 +2421,7 @@ dependencies = [
 
 [[package]]
 name = "mneme-chat-client"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "libc",
  "security-framework",
@@ -2432,7 +2432,7 @@ dependencies = [
 
 [[package]]
 name = "mneme-core"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -2440,7 +2440,7 @@ dependencies = [
 
 [[package]]
 name = "mneme-enhance"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "mneme-core",
  "serde",
@@ -2449,7 +2449,7 @@ dependencies = [
 
 [[package]]
 name = "mneme-llm"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "hound",
  "libc",
@@ -2463,7 +2463,7 @@ dependencies = [
 
 [[package]]
 name = "mneme-pipeline"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "mneme-audio",
  "mneme-core",
@@ -2475,7 +2475,7 @@ dependencies = [
 
 [[package]]
 name = "mneme-store"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "chrono",
  "libc",
@@ -2491,7 +2491,7 @@ dependencies = [
 
 [[package]]
 name = "mneme-transcribe"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "hound",
  "mneme-core",
@@ -2506,7 +2506,7 @@ dependencies = [
 
 [[package]]
 name = "mneme-update-check"
-version = "0.8.0-beta.3"
+version = "0.8.0-beta.4"
 dependencies = [
  "base64 0.23.1",
  "minisign-verify",
